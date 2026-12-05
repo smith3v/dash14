@@ -108,6 +108,9 @@ func saveLifecycleAction(repo *storage.GameRepository, match *storage.Game, set 
 		if err := repo.SaveSet(set); err != nil {
 			return nil, err
 		}
+		if err := appendGameEvent(repo, match, set, storage.GameEventSetEnd, ""); err != nil {
+			return nil, err
+		}
 		next = result.Game
 	case finishMatch:
 		result, finishErr := game.ConfirmGameFinished(state)
@@ -122,6 +125,15 @@ func saveLifecycleAction(repo *storage.GameRepository, match *storage.Game, set 
 	if err := repo.SaveGame(match); err != nil {
 		return nil, err
 	}
+	switch action {
+	case startMatch:
+		err = appendGameEvent(repo, match, nil, storage.GameEventGameStart, "")
+	case finishMatch:
+		err = appendGameEvent(repo, match, nil, storage.GameEventGameEnd, "")
+	}
+	if err != nil {
+		return nil, err
+	}
 	if newSet.SetNumber == 0 {
 		return nil, nil
 	}
@@ -130,6 +142,9 @@ func saveLifecycleAction(repo *storage.GameRepository, match *storage.Game, set 
 		HomeScore: newSet.HomeScore, GuestScore: newSet.GuestScore,
 	}
 	if err := repo.CreateSet(set); err != nil {
+		return nil, err
+	}
+	if err := appendGameEvent(repo, match, set, storage.GameEventSetStart, ""); err != nil {
 		return nil, err
 	}
 	return set, nil

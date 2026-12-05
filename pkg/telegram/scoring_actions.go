@@ -32,7 +32,10 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 	if action == switchSides {
 		phase := match.EffectivePhase(set != nil)
 		applyGameState(match, game.ReverseOverlaySides(toGameState(match, phase)).Game)
-		return repo.SaveGame(match)
+		if err := repo.SaveGame(match); err != nil {
+			return err
+		}
+		return appendGameEvent(repo, match, set, storage.GameEventSideSwitch, "")
 	}
 
 	score := currentSetScore(match, set)
@@ -53,6 +56,7 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 		return errUnhandledGameCallback
 	}
 
+	changed := set.HomeScore != result.Set.HomeScore || set.GuestScore != result.Set.GuestScore
 	set.HomeScore = result.Set.HomeScore
 	set.GuestScore = result.Set.GuestScore
 	if err := repo.SaveSet(set); err != nil {
@@ -62,7 +66,45 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 		match.HomeTeamSide, match.GuestTeamSide = match.GuestTeamSide, match.HomeTeamSide
 	}
 	match.SideSwitchedInSet5 = result.Set.SideSwitchedInSet5
-	return repo.SaveGame(match)
+	if err := repo.SaveGame(match); err != nil {
+		return err
+	}
+	if changed {
+		kind, team := scoringEvent(action)
+		if err := appendGameEvent(repo, match, set, kind, team); err != nil {
+			return err
+		}
+	}
+	if result.SideSwitch {
+		return appendGameEvent(repo, match, set, storage.GameEventSideSwitch, "")
+	}
+	return nil
+}
+
+func scoringEvent(action string) (storage.GameEventKind, string) {
+	switch action {
+	case scoreHomeUp:
+		return storage.GameEventPoint, storage.EventTeamHome
+	case scoreGuestUp:
+		return storage.GameEventPoint, storage.EventTeamGuest
+	case scoreHomeDown:
+		return storage.GameEventCorrection, storage.EventTeamHome
+	default:
+		return storage.GameEventCorrection, storage.EventTeamGuest
+	}
+}
+
+// appendGameEvent records a committed change in the game log. A nil or
+// finished set yields a game-level event with set number 0, except for
+// set_end, which always belongs to the set it closes.
+func appendGameEvent(repo *storage.GameRepository, match *storage.Game, set *storage.GameSet, kind storage.GameEventKind, team string) error {
+	event := &storage.GameEvent{GameID: match.ID, Kind: kind, Team: team, HomeSide: match.HomeTeamSide}
+	if set != nil && (!set.IsFinished || kind == storage.GameEventSetEnd) {
+		event.SetNumber = set.SetNumber
+		event.HomeScore = set.HomeScore
+		event.GuestScore = set.GuestScore
+	}
+	return repo.AppendEvent(event)
 }
 
 func currentSetScore(match *storage.Game, set *storage.GameSet) game.SetScore {
