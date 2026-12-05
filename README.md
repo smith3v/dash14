@@ -173,6 +173,7 @@ What it does:
 - validates template paths
 - publishes the active match or most recent finished match, with a transparent overlay before the first match
 - serves the overlay pages, team logos, updater, and read-only `GET /api/v1/game` on `http.listen_address`
+- serves the public, read-only match log API on the same address (see [Game log API](#game-log-api))
 - starts optional template refresh polling when `overlay.template_cache_refresh_interval_seconds > 0`
 - starts Telegram update polling and blocks
 
@@ -229,6 +230,23 @@ WHERE telegram_user_id = 123456789;
 4. Score updates appear in place within about two seconds on a healthy
    connection. The main source reloads when switching layouts. The standalone
    intermission scoreboard stays loaded across match phases.
+
+## Game log API
+
+Every point, correction, side switch and set/match start and end is recorded.
+These read-only JSON endpoints expose the history for analytics tools and AI
+agents. They need no authentication and send
+`Access-Control-Allow-Origin: *`.
+
+| Endpoint                       | Returns                                         |
+|--------------------------------|-------------------------------------------------|
+| `GET /api/v1/games`            | Index of all games, newest first                |
+| `GET /api/v1/games/{id}/log`   | Full log of one game                            |
+| `GET /api/v1/games/latest/log` | Log of the current game, else the last finished |
+
+`GET /api/v1/game` (singular) is the overlay's live state, not part of this
+API. See [docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md)
+for the log format and how the two differ.
 
 ## Development
 

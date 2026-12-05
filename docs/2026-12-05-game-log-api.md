@@ -9,7 +9,22 @@ agents. Served by the same HTTP server as the overlay.
 | `GET /api/v1/games/{id}/log`   | Full log of one game                            |
 | `GET /api/v1/games/latest/log` | Log of the current game, else the last finished |
 
-Errors are `{"error": "..."}` with status 400 (bad id), 404 (no game) or 500.
+Errors are `{"error": "..."}` with status 400 (bad id), 404 (no game or
+unknown path under `/api/v1/games`), 405 (method other than GET or HEAD) or
+500.
+
+### `/api/v1/game` and `/api/v1/games`
+
+The names differ by one letter but serve different clients:
+
+| Endpoint                       | For               | Game                                | Content                           |
+|--------------------------------|-------------------|-------------------------------------|-----------------------------------|
+| `GET /api/v1/game`             | OBS overlay       | The game the overlay shows          | Current scores and layout revisions, polled every second or two |
+| `GET /api/v1/games/latest/log` | Analytics, agents | Current game, else the last finished | Full per-point history (format below) |
+
+Use `/api/v1/game` only to drive an overlay; its shape follows the overlay
+templates and may change with them. Use `/api/v1/games/...` for history and
+analytics; its format is versioned by the `v` field.
 
 ## Storage
 

@@ -16,11 +16,26 @@ import (
 //	GET /api/v1/games             index of all games, newest first
 //	GET /api/v1/games/latest/log  log of the current or last finished game
 //	GET /api/v1/games/{id}/log    log of one game
+//
+// Any other path or method under /api/v1/games gets a JSON error instead of
+// falling through to the overlay handler. The fallback does not cover
+// /api/v1/game, which the overlay serves.
 func Register(mux *http.ServeMux, db *gorm.DB) {
 	h := handler{db: db}
 	mux.HandleFunc("GET /api/v1/games", h.serveIndex)
 	mux.HandleFunc("GET /api/v1/games/latest/log", h.serveLog)
 	mux.HandleFunc("GET /api/v1/games/{id}/log", h.serveLog)
+	mux.HandleFunc("/api/v1/games", serveFallback)
+	mux.HandleFunc("/api/v1/games/", serveFallback)
+}
+
+func serveFallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 }
 
 type handler struct {

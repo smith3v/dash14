@@ -146,6 +146,51 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+func TestHandlerFallback(t *testing.T) {
+	overlay := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/", overlay)
+	Register(mux, openDB(t))
+
+	tests := []struct {
+		method, path string
+		want         int
+		allow        string
+	}{
+		{http.MethodGet, "/api/v1/games/1", http.StatusNotFound, ""},
+		{http.MethodGet, "/api/v1/games/", http.StatusNotFound, ""},
+		{http.MethodGet, "/api/v1/games/1/log/extra", http.StatusNotFound, ""},
+		{http.MethodPost, "/api/v1/games", http.StatusMethodNotAllowed, "GET, HEAD"},
+		{http.MethodDelete, "/api/v1/games/1/log", http.StatusMethodNotAllowed, "GET, HEAD"},
+		// The overlay keeps its own endpoint.
+		{http.MethodGet, "/api/v1/game", http.StatusTeapot, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, httptest.NewRequest(tt.method, tt.path, nil))
+			if res.Code != tt.want {
+				t.Fatalf("status %d, want %d", res.Code, tt.want)
+			}
+			if tt.want == http.StatusTeapot {
+				return
+			}
+			if ct := res.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("content type %q", ct)
+			}
+			if got := res.Header().Get("Allow"); got != tt.allow {
+				t.Fatalf("Allow %q, want %q", got, tt.allow)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || body["error"] == "" {
+				t.Fatalf("body %s", res.Body)
+			}
+		})
+	}
+}
+
 func TestHandlerNoGames(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, openDB(t))
