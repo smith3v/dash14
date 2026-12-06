@@ -15,6 +15,11 @@ type Config struct {
 // HTTPConfig controls the listener shared by the overlays and scoring panel.
 type HTTPConfig struct {
 	ListenAddress string `yaml:"listen_address"`
+
+	// PublicGameLog serves the unauthenticated game log API under
+	// /api/v1/games. It is off by default because a tunnel that forwards the
+	// whole listener would make the match archive public.
+	PublicGameLog bool `yaml:"public_game_log"`
 }
 
 // TelegramConfig holds Telegram bot credentials and settings.

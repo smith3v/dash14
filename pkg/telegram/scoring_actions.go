@@ -42,16 +42,19 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 	if (action == scoreHomeUp || action == scoreGuestUp) && game.IsSetFinishable(score) {
 		return errSetAwaitingConfirmation
 	}
+	// Each action maps to its score change and to the event that records it.
 	var result game.ScoreResult
+	var kind storage.GameEventKind
+	var team string
 	switch action {
 	case scoreHomeUp:
-		result = game.IncrementHome(score)
+		result, kind, team = game.IncrementHome(score), storage.GameEventPoint, storage.EventTeamHome
 	case scoreHomeDown:
-		result = game.DecrementHome(score)
+		result, kind, team = game.DecrementHome(score), storage.GameEventCorrection, storage.EventTeamHome
 	case scoreGuestUp:
-		result = game.IncrementGuest(score)
+		result, kind, team = game.IncrementGuest(score), storage.GameEventPoint, storage.EventTeamGuest
 	case scoreGuestDown:
-		result = game.DecrementGuest(score)
+		result, kind, team = game.DecrementGuest(score), storage.GameEventCorrection, storage.EventTeamGuest
 	default:
 		return errUnhandledGameCallback
 	}
@@ -70,7 +73,6 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 		return err
 	}
 	if changed {
-		kind, team := scoringEvent(action)
 		if err := appendGameEvent(repo, match, set, kind, team); err != nil {
 			return err
 		}
@@ -79,19 +81,6 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 		return appendGameEvent(repo, match, set, storage.GameEventSideSwitch, "")
 	}
 	return nil
-}
-
-func scoringEvent(action string) (storage.GameEventKind, string) {
-	switch action {
-	case scoreHomeUp:
-		return storage.GameEventPoint, storage.EventTeamHome
-	case scoreGuestUp:
-		return storage.GameEventPoint, storage.EventTeamGuest
-	case scoreHomeDown:
-		return storage.GameEventCorrection, storage.EventTeamHome
-	default:
-		return storage.GameEventCorrection, storage.EventTeamGuest
-	}
 }
 
 // appendGameEvent records a committed change in the game log. A nil or

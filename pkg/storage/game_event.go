@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // GameEventKind identifies one entry in a game's append-only event log.
@@ -74,28 +77,42 @@ func (r *GameRepository) ListEventsByGameID(gameID uint) ([]GameEvent, error) {
 	return events, nil
 }
 
-// ListGames returns all games, newest first.
-func (r *GameRepository) ListGames() ([]Game, error) {
+// ListStartedGames returns up to limit games that have started, newest
+// first. A non-zero beforeID returns only games with a lower ID, so callers
+// can page through the archive. Planned games are excluded.
+func (r *GameRepository) ListStartedGames(beforeID uint, limit int) ([]Game, error) {
+	query := r.db.Where("status <> ?", GameStatusPlanned)
+	if beforeID != 0 {
+		query = query.Where("id < ?", beforeID)
+	}
 	var games []Game
-	if err := r.db.Order("id DESC").Find(&games).Error; err != nil {
-		return nil, fmt.Errorf("storage: list games: %w", err)
+	if err := query.Order("id DESC").Limit(limit).Find(&games).Error; err != nil {
+		return nil, fmt.Errorf("storage: list started games: %w", err)
 	}
 	return games, nil
 }
 
-// GetLatestGame returns the current game, or the most recently finished one
-// when none is active. It returns nil, nil when no game exists.
-func (r *GameRepository) GetLatestGame() (*Game, error) {
-	game, err := r.GetCurrentGame()
-	if err != nil || game != nil {
-		return game, err
+// GetStartedGameByID returns the game with the given ID if it has started.
+// It returns a wrapped gorm.ErrRecordNotFound for a missing or planned game.
+func (r *GameRepository) GetStartedGameByID(id uint) (*Game, error) {
+	var game Game
+	if err := r.db.Where("status <> ?", GameStatusPlanned).First(&game, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("storage: started game %d not found: %w", id, gorm.ErrRecordNotFound)
+		}
+		return nil, fmt.Errorf("storage: get started game %d: %w", id, err)
 	}
-	var games []Game
-	if err := r.db.Order("id DESC").Limit(1).Find(&games).Error; err != nil {
-		return nil, fmt.Errorf("storage: get latest game: %w", err)
-	}
-	if len(games) == 0 {
-		return nil, nil
+	return &game, nil
+}
+
+// GetLatestStartedGame returns the game in progress, or the most recently
+// finished one when none is in progress. Only one game can be unfinished,
+// so the started game with the highest ID is the right one. It returns
+// nil, nil when no game has started.
+func (r *GameRepository) GetLatestStartedGame() (*Game, error) {
+	games, err := r.ListStartedGames(0, 1)
+	if err != nil || len(games) == 0 {
+		return nil, err
 	}
 	return &games[0], nil
 }

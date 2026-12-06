@@ -111,6 +111,14 @@ public HTTPS address of the same app, for example
 panel and overlay to the same Go listener. Restart the app and open `/game` in
 the operator’s private chat with the bot.
 
+The game log API under `/api/v1/games` is off by default. The tunnel forwards
+every path of the app, so setting `http.public_game_log: true` makes the
+history of every started game public on your hostname: team names, set and
+point scores, and timing. Planned games are never listed. Enable it only if
+that history may be public, or restrict `/api/v1/games*` in Cloudflare (for
+example with a Cloudflare Access policy). See
+[docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md).
+
 Set all four overlay template paths in `deploy/config/config.container.yaml`:
 
 - `overlay.planned_template_path: /app/templates/planned.html.tmpl`

@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -748,5 +749,63 @@ func TestRunWithDepsRuntimeRestoresFinishedGameWithoutCurrentMatch(t *testing.T)
 	data, err := os.ReadFile(outputPath)
 	if err != nil || !strings.Contains(string(data), "finished-main 3-1 set1 25-19") {
 		t.Fatalf("finished overlay = %q, err=%v", data, err)
+	}
+}
+
+func TestRunWithDepsServesGameLogOnlyWhenEnabled(t *testing.T) {
+	tests := []struct {
+		name        string
+		enabled     bool
+		wantStatus  int
+		wantContent string
+	}{
+		{name: "off by default", enabled: false, wantStatus: http.StatusNotFound, wantContent: "text/plain; charset=utf-8"},
+		{name: "enabled", enabled: true, wantStatus: http.StatusOK, wantContent: "application/json"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			templates := map[string]string{}
+			for _, name := range []string{"planned", "live", "intermission", "finished"} {
+				path := filepath.Join(dir, name+".html.tmpl")
+				if err := os.WriteFile(path, []byte(name), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				templates[name] = path
+			}
+			cfg := config.Config{
+				HTTP:     config.HTTPConfig{ListenAddress: "127.0.0.1:0", PublicGameLog: tt.enabled},
+				Telegram: config.TelegramConfig{Token: "token"},
+				SQLite:   config.SQLiteConfig{Path: filepath.Join(dir, "dash14.db")},
+				Overlay: config.OverlayConfig{
+					PlannedTemplatePath:      templates["planned"],
+					LiveTemplatePath:         templates["live"],
+					IntermissionTemplatePath: templates["intermission"],
+					FinishedTemplatePath:     templates["finished"],
+					OutputPath:               filepath.Join(dir, "out", "overlay.html"),
+					LogoDir:                  filepath.Join(dir, "logos"),
+				},
+			}
+
+			var res *httptest.ResponseRecorder
+			deps := defaultRuntimeDeps()
+			deps.loadConfig = func(string) (config.Config, error) { return cfg, nil }
+			deps.newTelegram = func(_ config.TelegramConfig, _ *slog.Logger, _ *storage.UserRepository, _ *storage.TeamRepository, _ *storage.GameRepository, _ func(), mux *http.ServeMux) (func(context.Context), error) {
+				return func(context.Context) {
+					res = httptest.NewRecorder()
+					mux.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/v1/games", nil))
+				}, nil
+			}
+			if err := runWithDeps(context.Background(), Options{ConfigPath: "unused.yaml"}, deps); err != nil {
+				t.Fatalf("runWithDeps: %v", err)
+			}
+			if res == nil {
+				t.Fatal("telegram runtime did not start")
+			}
+			if res.Code != tt.wantStatus || res.Header().Get("Content-Type") != tt.wantContent {
+				t.Fatalf("GET /api/v1/games = %d %q, want %d %q",
+					res.Code, res.Header().Get("Content-Type"), tt.wantStatus, tt.wantContent)
+			}
+		})
 	}
 }

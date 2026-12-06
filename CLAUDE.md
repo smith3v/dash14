@@ -54,7 +54,8 @@ from the game status and the presence of an unfinished set.
 
 - The Go server serves the overlay pages, logos, and `GET /api/v1/game`. OBS uses the HTTP overlay URLs.
 - `GET /api/v1/games`, `GET /api/v1/games/{id}/log` and
-  `GET /api/v1/games/latest/log` expose the public match log for analytics
+  `GET /api/v1/games/latest/log` expose the match log of started games for
+  analytics when `http.public_game_log` is set; off by default
   (see [docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md)).
 - Cloudflare Tunnel connects directly to `http://app:8081` on the Compose network.
 - The runtime also writes static overlay exports to the configured output directory.
