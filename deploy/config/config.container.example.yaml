@@ -1,5 +1,9 @@
 http:
   listen_address: "0.0.0.0:8081"
+  # Serve the public, unauthenticated game log API under /api/v1/games.
+  # Off by default. Anyone who can reach this address can read every started
+  # game's teams, scores and timing. Planned games are never listed.
+  # public_game_log: true
 
 telegram:
   # Optional HTTPS address used by /game in private chats.

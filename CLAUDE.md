@@ -28,6 +28,7 @@ dash14 --config config.yaml --import teams.yaml  # import teams and exit
 | `pkg/telegram` | Bot handlers, admin UI, authorization, broadcasts|
 | `pkg/overlay`  | Template loading and overlay rendering behavior  |
 | `pkg/importer` | YAML team import and logo file management        |
+| `pkg/gamelog`  | Public match log API (`/api/v1/games/...`)       |
 
 ## Core Entities (SQLite)
 
@@ -35,6 +36,9 @@ dash14 --config config.yaml --import teams.yaml  # import teams and exit
 - `games` — one match and its aggregate state
 - `game_sets` — per-set score data and active set state
 - `users` — Telegram users known to the bot
+- `game_events` — append-only, timestamped log of points, corrections,
+  side switches and set/game start and end, written in the same transaction
+  as the change
 
 SQLite permits at most one non-finished game. The operator phase is derived
 from the game status and the presence of an unfinished set.
@@ -49,6 +53,10 @@ from the game status and the presence of an unfinished set.
 ## Overlay Output
 
 - The Go server serves the overlay pages, logos, and `GET /api/v1/game`. OBS uses the HTTP overlay URLs.
+- `GET /api/v1/games`, `GET /api/v1/games/{id}/log` and
+  `GET /api/v1/games/latest/log` expose the match log of started games for
+  analytics when `http.public_game_log` is set; off by default
+  (see [docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md)).
 - Cloudflare Tunnel connects directly to `http://app:8081` on the Compose network.
 - The runtime also writes static overlay exports to the configured output directory.
 

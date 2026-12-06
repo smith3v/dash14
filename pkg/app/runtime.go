@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/smith3v/dash14/pkg/config"
+	"github.com/smith3v/dash14/pkg/gamelog"
 	"github.com/smith3v/dash14/pkg/importer"
 	"github.com/smith3v/dash14/pkg/logging"
 	"github.com/smith3v/dash14/pkg/overlay"
@@ -145,6 +146,9 @@ func runWithDeps(ctx context.Context, opts Options, deps runtimeDeps) error {
 
 	mux := http.NewServeMux()
 	mux.Handle("/", publisher.web)
+	if cfg.HTTP.PublicGameLog {
+		gamelog.Register(mux, db)
+	}
 	startTelegram, err := deps.newTelegram(cfg.Telegram, logger, users, teams, games, publisher.notify, mux)
 	if err != nil {
 		return fmt.Errorf("app: init telegram bot: %w", err)
