@@ -1,0 +1,280 @@
+openapi: 3.0.3
+info:
+  title: Dash14 Game Log API
+  version: '1'
+  description: |
+    Read-only match history for analytics and integrations. The API is off
+    by default. Enable it with `http.public_game_log: true`. When enabled,
+    anyone who can reach the HTTP server can read it without credentials.
+    Planned matches are never included. The live overlay route
+    `/api/v1/game` is not part of this API.
+servers:
+  - url: http://127.0.0.1:8081
+    description: Default local listener; replace with your Dash14 origin.
+paths:
+  /api/v1/games:
+    get:
+      operationId: listGames
+      summary: List started matches
+      description: Returns matches in descending ID order. Follow `next` to fetch older pages.
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum matches to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: before
+          in: query
+          description: Return only matches whose ID is less than this cursor.
+          schema:
+            $ref: '#/components/schemas/GameID'
+      responses:
+        '200':
+          description: A page of started matches, possibly empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GamePage'
+        '400':
+          description: Invalid limit or cursor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: invalid limit or before}
+        '500':
+          $ref: '#/components/responses/ReadFailed'
+  /api/v1/games/latest/log:
+    get:
+      operationId: getLatestGameLog
+      summary: Get the log of the latest started match
+      description: Returns the in-progress match, or the last finished match if none is in progress.
+      responses:
+        '200':
+          $ref: '#/components/responses/GameLog'
+        '404':
+          description: No match has started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: game not found}
+        '500':
+          $ref: '#/components/responses/ReadFailed'
+  /api/v1/games/{id}/log:
+    get:
+      operationId: getGameLog
+      summary: Get the log of a started match by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/GameID'
+      responses:
+        '200':
+          $ref: '#/components/responses/GameLog'
+        '400':
+          description: Invalid match ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: invalid game id}
+        '404':
+          description: The match does not exist or is still planned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example: {error: game not found}
+        '500':
+          $ref: '#/components/responses/ReadFailed'
+components:
+  responses:
+    GameLog:
+      description: The match log, including each set's event history.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GameLog'
+    ReadFailed:
+      description: The server could not read or encode the response.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    FormatVersion:
+      type: integer
+      enum: [1]
+      description: Version of the JSON format, not the Dash14 release.
+    GameID:
+      type: integer
+      minimum: 1
+    GameStatus:
+      type: string
+      enum: [in_progress, finished]
+    ScorePair:
+      type: array
+      description: Values in home, guest order.
+      minItems: 2
+      maxItems: 2
+      items:
+        type: integer
+        minimum: 0
+      example: [25, 20]
+    Timestamp:
+      type: string
+      format: date-time
+      nullable: true
+      description: RFC 3339 UTC timestamp, or null when unavailable.
+    TeamRole:
+      type: string
+      enum: [home, guest]
+    OverlaySide:
+      type: string
+      enum: [left, right]
+    GamePage:
+      type: object
+      required: [v, games]
+      properties:
+        v:
+          $ref: '#/components/schemas/FormatVersion'
+        games:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameSummary'
+        next:
+          type: string
+          description: Relative URL of the next page, omitted on the last page.
+          example: '/api/v1/games?before=11&limit=50'
+    GameSummary:
+      type: object
+      required: [id, status, home, guest, start, setsWon]
+      properties:
+        id:
+          $ref: '#/components/schemas/GameID'
+        status:
+          $ref: '#/components/schemas/GameStatus'
+        home:
+          type: string
+          description: Home team short name.
+        guest:
+          type: string
+          description: Guest team short name.
+        start:
+          $ref: '#/components/schemas/Timestamp'
+        setsWon:
+          $ref: '#/components/schemas/ScorePair'
+    GameLog:
+      type: object
+      required: [v, id, status, home, guest, start, end, setsWon, points, sets]
+      properties:
+        v:
+          $ref: '#/components/schemas/FormatVersion'
+        id:
+          $ref: '#/components/schemas/GameID'
+        status:
+          $ref: '#/components/schemas/GameStatus'
+        home:
+          $ref: '#/components/schemas/Team'
+        guest:
+          $ref: '#/components/schemas/Team'
+        start:
+          $ref: '#/components/schemas/Timestamp'
+        end:
+          $ref: '#/components/schemas/Timestamp'
+        setsWon:
+          $ref: '#/components/schemas/ScorePair'
+        winner:
+          allOf:
+            - $ref: '#/components/schemas/TeamRole'
+          description: Omitted until the match has a confirmed winner.
+        points:
+          allOf:
+            - $ref: '#/components/schemas/ScorePair'
+          description: Total points over all sets.
+        sets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Set'
+    Team:
+      type: object
+      required: [name, short]
+      properties:
+        name:
+          type: string
+        short:
+          type: string
+        town:
+          type: string
+    Set:
+      type: object
+      required: [number, start, end, score, history, events]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        start:
+          $ref: '#/components/schemas/Timestamp'
+        end:
+          $ref: '#/components/schemas/Timestamp'
+        durationMs:
+          type: integer
+          format: int64
+          description: Set duration in milliseconds, when available and nonzero.
+        homeSide:
+          allOf:
+            - $ref: '#/components/schemas/OverlaySide'
+          description: The home team's overlay side at the start of the set, when recorded.
+        score:
+          $ref: '#/components/schemas/ScorePair'
+        winner:
+          allOf:
+            - $ref: '#/components/schemas/TeamRole'
+          description: Omitted until the set has a confirmed winner.
+        history:
+          type: string
+          enum: [full, partial, none]
+          description: |
+            Full covers the set from its start; partial omits earlier changes
+            for a set that was already underway; none means no recorded events.
+        events:
+          type: array
+          description: Recorded changes in order; may be empty.
+          items:
+            $ref: '#/components/schemas/Event'
+    Event:
+      type: object
+      required: [offsetMs, type, score]
+      properties:
+        offsetMs:
+          type: integer
+          format: int64
+          description: Milliseconds since the set's start.
+        type:
+          type: string
+          enum: [point, correction, side_switch]
+          description: A point scored, a point removed, or the overlay sides swapped.
+        team:
+          allOf:
+            - $ref: '#/components/schemas/TeamRole'
+          description: The team affected by a point or correction.
+        score:
+          allOf:
+            - $ref: '#/components/schemas/ScorePair'
+          description: Set score after this event.
+        homeSide:
+          allOf:
+            - $ref: '#/components/schemas/OverlaySide'
+          description: The home team's new overlay side after a side switch.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

@@ -248,6 +248,8 @@ reach the server can read them. Planned games are never published.
 `GET /api/v1/game` (singular) is the overlay's live state, not part of this
 API. See [docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md)
 for the log format, the access policy and how the two differ.
+Import [openapi.yaml](openapi.yaml) into an OpenAPI tool or client generator
+and set the server URL to your Dash14 origin.
 
 ## Development
 
