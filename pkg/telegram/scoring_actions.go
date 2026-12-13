@@ -60,17 +60,19 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 	}
 
 	changed := set.HomeScore != result.Set.HomeScore || set.GuestScore != result.Set.GuestScore
-	set.HomeScore = result.Set.HomeScore
-	set.GuestScore = result.Set.GuestScore
-	if err := repo.SaveSet(set); err != nil {
-		return err
+	if changed {
+		set.HomeScore = result.Set.HomeScore
+		set.GuestScore = result.Set.GuestScore
+		if err := repo.SaveSet(set); err != nil {
+			return err
+		}
 	}
 	if result.SideSwitch {
 		match.HomeTeamSide, match.GuestTeamSide = match.GuestTeamSide, match.HomeTeamSide
-	}
-	match.SideSwitchedInSet5 = result.Set.SideSwitchedInSet5
-	if err := repo.SaveGame(match); err != nil {
-		return err
+		match.SideSwitchedInSet5 = result.Set.SideSwitchedInSet5
+		if err := repo.SaveGame(match); err != nil {
+			return err
+		}
 	}
 	if changed {
 		if err := appendGameEvent(repo, match, set, kind, team); err != nil {
