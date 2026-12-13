@@ -14,7 +14,7 @@ const template = document.querySelector("#team-control");
 let gameId = new URLSearchParams(window.location.search).get("gameId");
 let state;
 let pending;
-let submitting = false;
+let submittingButton;
 let refreshing = false;
 let refreshVersion = 0;
 let connected = false;
@@ -25,8 +25,8 @@ function teamControl(role) {
   card.classList.add(role);
   const add = card.querySelector(".add");
   const subtract = card.querySelector(".subtract");
-  add.addEventListener("click", () => act("game:" + role + ":+1"));
-  subtract.addEventListener("click", () => act("game:" + role + ":-1"));
+  add.addEventListener("click", () => act(add, "game:" + role + ":+1"));
+  subtract.addEventListener("click", () => act(subtract, "game:" + role + ":-1"));
   return {
     card, add, subtract,
     increment: card.querySelector(".increment"),
@@ -45,7 +45,7 @@ function setStatus(message, error = false) {
 }
 
 function canSubmit() {
-  return connected && state && !pending && !submitting;
+  return connected && state && !pending && !submittingButton;
 }
 
 function updateButtons() {
@@ -59,10 +59,12 @@ function updateButtons() {
   }
   switchSides.disabled = !scoring;
   options.hidden = !connected || !state?.setId;
-  if (!scoring) options.open = false;
-  transition.hidden = !enabled || !state.transition;
+  if (!scoring && submittingButton !== switchSides) options.open = false;
+  transition.hidden = !state?.transition || (!enabled && submittingButton !== transition);
+  transition.disabled = !enabled;
   transition.textContent = state?.transition?.label || "";
-  retry.hidden = !pending || submitting;
+  retry.hidden = !pending || (submittingButton !== undefined && submittingButton !== retry);
+  retry.disabled = Boolean(submittingButton);
 }
 
 function render(nextState) {
@@ -124,7 +126,7 @@ async function request(path, cmd) {
 }
 
 async function refresh() {
-  if (refreshing || submitting || document.hidden) return;
+  if (refreshing || submittingButton || document.hidden) return;
   refreshing = true;
   const version = refreshVersion;
   try {
@@ -152,9 +154,10 @@ async function refresh() {
   }
 }
 
-async function submit() {
-  if (!pending || submitting) return;
-  submitting = true;
+async function submit(button) {
+  if (!pending || submittingButton) return;
+  submittingButton = button;
+  button.setAttribute("aria-busy", "true");
   refreshVersion++;
   updateButtons();
   setStatus("Saving…");
@@ -176,23 +179,25 @@ async function submit() {
   } catch {
     setStatus("Could not confirm the update. Retry this action.", true);
   } finally {
-    submitting = false;
+    button.removeAttribute("aria-busy");
+    submittingButton = undefined;
+    if (button === switchSides) options.open = false;
     updateButtons();
   }
 }
 
-function act(action, revision) {
+function act(button, action, revision) {
   if (!canSubmit() || (!revision && !state.setId)) return;
   actionRejected = false;
   pending = {action, revision, gameId: state.gameId, setId: state.setId, requestId: crypto.randomUUID()};
-  void submit();
+  void submit(button);
 }
 
 transition.addEventListener("click", () => {
-  if (state?.transition) act(state.transition.action, state.transition.revision);
+  if (state?.transition) act(transition, state.transition.action, state.transition.revision);
 });
-switchSides.addEventListener("click", () => act("game:reverse"));
-retry.addEventListener("click", submit);
+switchSides.addEventListener("click", () => act(switchSides, "game:reverse"));
+retry.addEventListener("click", () => submit(retry));
 
 if (initData) {
   telegram.ready();
