@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"sync"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -105,31 +106,28 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 	userID := cb.From.ID
 	data, expected, _ := strings.Cut(cb.Data, "|")
 
-	_, _ = r.client.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{
-		CallbackQueryID: cb.ID,
-	})
+	answer := func(text string) {
+		_, err := r.client.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{
+			CallbackQueryID: cb.ID, Text: text,
+		})
+		if err != nil {
+			r.logger.WarnContext(ctx, "answer game callback", "action", data, "err", err)
+		}
+	}
 
 	admin, err := r.requireAdmin(ctx, userID, chatID)
-	if err != nil || admin == nil {
+	if err != nil {
+		r.logger.ErrorContext(ctx, "check game admin", "user_id", userID, "err", err)
+		answer("Could not check access. Please try again.")
+		return
+	}
+	if admin == nil {
+		answer("You are not authorised to use these controls.")
 		return
 	}
 
-	game, home, guest, _, err := r.loadControlContext()
-	if err != nil || game == nil {
-		return
-	}
-	if !isControlMessage(game, chatID, messageID) {
-		_, _ = r.client.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{
-			CallbackQueryID: cb.ID,
-			Text:            "This control message is stale. Run /game.",
-		})
-		return
-	}
-	if game.CurrentAdminUserID != userID {
-		_, _ = r.client.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{
-			CallbackQueryID: cb.ID,
-			Text:            "Only the current game admin can use these controls.",
-		})
+	if r.games == nil {
+		answer("Game controls are unavailable. Please try again.")
 		return
 	}
 
@@ -137,19 +135,23 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 	r.gameActionMu.Lock()
 	var committedGame *storage.Game
 	var committedSets []storage.GameSet
-	err = r.games.WithinTx(func(repo *storage.GameRepository) error {
+	var home, guest *storage.Team
+	var confirmation string
+	err = r.games.WithinTxContext(ctx, func(repo *storage.GameRepository) error {
 		if err := repo.RequireAdminVersion(userID, admin.AdminVersion); err != nil {
 			return err
 		}
-		txGame, err := repo.GetGameByID(game.ID)
+		txGame, err := repo.GetCurrentGame()
 		if err != nil {
 			return err
 		}
-		if txGame.Status == storage.GameStatusFinished || txGame.CurrentAdminUserID != userID ||
-			!isControlMessage(txGame, chatID, messageID) {
+		if txGame == nil || !isControlMessage(txGame, chatID, messageID) {
 			return errStaleGameControl
 		}
-		txSet, err := findActiveSet(repo, game.ID)
+		if txGame.CurrentAdminUserID != userID {
+			return errScoringOwner
+		}
+		txSet, err := findActiveSet(repo, txGame.ID)
 		if err != nil {
 			return err
 		}
@@ -170,6 +172,13 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 			return err
 		}
 
+		home, guest, err = repo.GetGameTeams(txGame)
+		if err != nil {
+			return err
+		}
+		if isScoringAction(data) && data != switchSides {
+			confirmation = fmt.Sprintf("Set %d · 🏠 %d – ✈️ %d", txSet.SetNumber, txSet.HomeScore, txSet.GuestScore)
+		}
 		committedSets, err = repo.ListSetsByGameID(txGame.ID)
 		if err != nil {
 			return err
@@ -186,35 +195,28 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 		r.enqueueGameBroadcast(ctx, data, committedGame, home, guest, committedSets, edited)
 	}
 	r.gameActionMu.Unlock()
-	if errors.Is(err, errUnhandledGameCallback) {
-		return
-	}
-	if errors.Is(err, errStaleGameControl) {
-		_, _ = r.client.SendMessage(ctx, &bot.SendMessageParams{
-			ChatID: chatID,
-			Text:   "This control message is stale. Run /game.",
-		})
-		return
-	}
-	if errors.Is(err, errSetAwaitingConfirmation) || errors.Is(err, errLifecycleActionUnavailable) {
-		_, _ = r.client.SendMessage(ctx, &bot.SendMessageParams{
-			ChatID: chatID,
-			Text:   "That action is unavailable. Check the score and current set.",
-		})
-		return
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, errStaleGameControl):
+		answer("This control message is stale. Run /game.")
+	case errors.Is(err, errScoringOwner), errors.Is(err, storage.ErrAdminUnauthorized):
+		answer("Only the current game admin can use these controls.")
+	case errors.Is(err, errSetAwaitingConfirmation), errors.Is(err, errLifecycleActionUnavailable), errors.Is(err, errUnhandledGameCallback):
+		answer("That action is unavailable. Check the score and current set.")
+	case err != nil:
 		r.logger.ErrorContext(ctx, "handleGameCallback: transactional write failed",
-			"game_id", game.ID, "action", data, "err", err)
-		_, _ = r.client.SendMessage(ctx, &bot.SendMessageParams{
-			ChatID: chatID,
-			Text:   "Action failed. Match state was not changed. Please try again.",
-		})
-		return
+			"chat_id", chatID, "action", data, "err", err)
+		const failure = "Action failed. Match state was not changed. Please try again."
+		answer(failure)
+		_, _ = r.client.SendMessage(ctx, &bot.SendMessageParams{ChatID: chatID, Text: failure})
+	default:
+		// The toast and the keyboard edit both describe committed state.
+		// A slow Telegram request for either must not hold up the other.
+		var ack sync.WaitGroup
+		ack.Go(func() { answer(confirmation) })
+		r.editGameControl(ctx, committedGame.ID, chatID, cb.Message.Message.Chat.Type == models.ChatTypePrivate)
+		close(edited)
+		ack.Wait()
 	}
-
-	defer close(edited)
-	r.editGameControl(ctx, committedGame.ID, chatID, cb.Message.Message.Chat.Type == models.ChatTypePrivate)
 }
 
 var errUnhandledGameCallback = errors.New("telegram: unhandled game callback")

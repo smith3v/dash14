@@ -270,7 +270,7 @@ func TestGameControlReplacesOldControlThread(t *testing.T) {
 
 func TestGameControlRejectsCallbackWhenControlMessageWasInvalidated(t *testing.T) {
 	store := openPlanTestStore(t)
-	r, _, renderer := newPlanRouter(t, store)
+	r, fb, renderer := newPlanRouter(t, store)
 	ctx := context.Background()
 
 	const userID int64 = 7208
@@ -307,6 +307,9 @@ func TestGameControlRejectsCallbackWhenControlMessageWasInvalidated(t *testing.T
 		makeGameCallbackUpdate(userID, chatID, oldControlMessageID, "old-start", "game:start"),
 	)
 
+	if len(fb.answers) != 1 || fb.answers[0].CallbackQueryID != "old-start" || !strings.Contains(fb.answers[0].Text, "stale") {
+		t.Fatalf("expected one stale-control answer, got %+v", fb.answers)
+	}
 	got, err := store.games.GetGameByID(game.ID)
 	if err != nil {
 		t.Fatalf("GetGameByID after stale callback: %v", err)
@@ -1053,11 +1056,68 @@ func TestGameControlSaveFailureSkipsEditAndAsyncSideEffects(t *testing.T) {
 	if renderer.liveCount() != 1 || renderer.intermissionCount() != 1 {
 		t.Fatalf("expected no extra overlay renders after save failure, got live=%d intermission=%d", renderer.liveCount(), renderer.intermissionCount())
 	}
-	if len(fb.SentMessages()) != beforeMsgs+1 {
-		t.Fatalf("expected exactly one retry-safe failure message and no broadcast after transactional failure, got %d sent messages", len(fb.SentMessages()))
+	msgs := fb.SentMessages()
+	if len(msgs) != beforeMsgs+1 || msgs[beforeMsgs].ChatID != chatID || !strings.Contains(msgs[beforeMsgs].Text, "state was not changed") {
+		t.Fatalf("expected one failure message to the operator, got %+v", msgs)
 	}
-	last := fb.SentMessages()[len(fb.SentMessages())-1]
-	if last.ChatID != chatID || !strings.Contains(last.Text, "state was not changed") {
-		t.Fatalf("expected retry-safe admin failure message, got chat=%d text=%q", last.ChatID, last.Text)
+	answer := fb.answers[len(fb.answers)-1]
+	if answer.CallbackQueryID != "cb-score-save-fail" || !strings.Contains(answer.Text, "state was not changed") {
+		t.Fatalf("expected retry-safe callback answer, got %+v", answer)
+	}
+}
+
+type slowCallbackAnswerBot struct {
+	FakeBot
+	editedControl chan struct{}
+	releaseAnswer chan struct{}
+}
+
+func (b *slowCallbackAnswerBot) AnswerCallbackQuery(ctx context.Context, params *bot.AnswerCallbackQueryParams) (bool, error) {
+	<-b.releaseAnswer
+	return b.FakeBot.AnswerCallbackQuery(ctx, params)
+}
+
+func (b *slowCallbackAnswerBot) EditMessageText(ctx context.Context, params *bot.EditMessageTextParams) (*models.Message, error) {
+	msg, err := b.FakeBot.EditMessageText(ctx, params)
+	close(b.editedControl)
+	return msg, err
+}
+
+func TestScoreButtonUpdatesWhileCallbackAnswerIsDelayed(t *testing.T) {
+	store := openPlanTestStore(t)
+	const owner = 619
+	store.createAdminUser(t, owner, "operator")
+	match := createCurrentPlannedGame(t, store, owner)
+	if _, err := saveLifecycleAction(store.games, match, nil, startMatch); err != nil {
+		t.Fatal(err)
+	}
+	fb := &slowCallbackAnswerBot{editedControl: make(chan struct{}), releaseAnswer: make(chan struct{})}
+	r := NewRouter(nil, discardLogger(), fb, store.users, store.teams)
+	r.SetGameServices(store.games, nil)
+	r.handleGame(t.Context(), nil, makeGameMessageUpdate(owner, owner, "/game"))
+	messageID := fb.SentMessages()[0].MessageID
+	update := makeCurrentGameCallbackUpdate(t, store.games, owner, owner, messageID, "point", scoreHomeUp)
+	var handler sync.WaitGroup
+	handler.Go(func() { r.handleGameCallback(t.Context(), nil, update) })
+	release := sync.OnceFunc(func() {
+		close(fb.releaseAnswer)
+		handler.Wait()
+	})
+	defer release()
+	select {
+	case <-fb.editedControl:
+	case <-time.After(time.Second):
+		t.Fatal("score edit waited for Telegram to acknowledge the callback")
+	}
+	if got := fb.EditedMessages()[0].Text; !strings.Contains(got, "🏠 1 – ✈️ 0") {
+		t.Fatalf("unexpected displayed score: %s", got)
+	}
+	events, err := store.games.ListEventsByGameID(match.ID)
+	if err != nil || len(events) != 3 || events[2].Kind != storage.GameEventPoint || events[2].HomeScore != 1 {
+		t.Fatalf("expected one committed point before the callback answer, got %+v, err %v", events, err)
+	}
+	release()
+	if len(fb.answers) != 1 || fb.answers[0].Text != "Set 1 · 🏠 1 – ✈️ 0" {
+		t.Fatalf("unexpected callback answers: %+v", fb.answers)
 	}
 }

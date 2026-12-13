@@ -23,6 +23,7 @@ type FakeBot struct {
 	mu            sync.Mutex
 	sent          []sentMessage
 	edited        []editedMessage
+	answers       []bot.AnswerCallbackQueryParams
 	nextMessageID int
 }
 
@@ -83,7 +84,10 @@ func (f *FakeBot) EditMessageText(_ context.Context, params *bot.EditMessageText
 }
 
 // AnswerCallbackQuery records the call and returns true.
-func (f *FakeBot) AnswerCallbackQuery(_ context.Context, _ *bot.AnswerCallbackQueryParams) (bool, error) {
+func (f *FakeBot) AnswerCallbackQuery(_ context.Context, params *bot.AnswerCallbackQueryParams) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers = append(f.answers, *params)
 	return true, nil
 }
 

@@ -51,6 +51,35 @@ button:focus-visible, summary:focus-visible {
 }
 
 button:disabled { cursor: default; }
+
+button { position: relative; }
+
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 10px;
+  top: calc(50% - 8px);
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #ffffff60;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: saving-spin .8s linear infinite;
+  pointer-events: none;
+}
+
+.add[aria-busy="true"]::after {
+  top: auto;
+  bottom: 10px;
+}
+
+@keyframes saving-spin { to { transform: rotate(1turn); } }
+
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::after { animation: none; }
+}
+
 details { position: relative; z-index: 1; }
 summary, #switch-sides, #transition, #retry {
   min-height: 44px;
@@ -64,6 +93,8 @@ summary, #switch-sides, #transition, #retry {
   flex-shrink: 0;
   margin-inline-start: auto;
 }
+
+#transition, #retry, #switch-sides { padding-inline-end: 34px; }
 
 #transition {
   background: #244777;
@@ -152,7 +183,7 @@ summary, #switch-sides, #transition, #retry {
 }
 
 .subtract:active:not(:disabled) { background: #38445a; }
-.subtract:disabled, .add:disabled .increment { opacity: .55; }
+.subtract:disabled:not([aria-busy="true"]), .add:disabled .increment { opacity: .55; }
 
 footer {
   grid-row: 3;
