@@ -27,10 +27,9 @@ services:
     restart: unless-stopped
     depends_on:
       - app
+    environment:
+      - TUNNEL_TOKEN
     command:
       - tunnel
-      - --config
-      - /etc/cloudflared/config.yml
+      - --no-autoupdate
       - run
-    volumes:
-      - ./deploy/cloudflared:/etc/cloudflared:ro

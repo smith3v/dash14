@@ -6,9 +6,9 @@
 - `db-backup` taking daily SQLite snapshots
 - `cloudflared` publishing the app endpoint on your domain
 
-The canonical stack definition lives in `docker-compose.yml`. Pin the app's
-image tag in a local `.env` file. Compose builds the backup image from
-`deploy/backup`.
+The canonical stack definition lives in `docker-compose.yml`. Set the app
+image tag and Cloudflare Tunnel token in a local `.env` file. Compose builds
+the backup image from `deploy/backup`.
 
 Release images published by GitHub Actions are pushed to:
 
@@ -36,59 +36,16 @@ Create these local deployment files from the tracked examples:
 ```bash
 cp .env.example .env
 cp deploy/config/config.container.example.yaml deploy/config/config.container.yaml
-cp deploy/cloudflared/config.yml.example deploy/cloudflared/config.yml
 ```
-
-You must also place your Cloudflare Tunnel credentials JSON at:
-
-```bash
-deploy/cloudflared/credentials.json
-```
-
-## Cloudflare Tunnel Credentials
-
-To get the credentials file with the `cloudflared` CLI:
-
-1. Authenticate with Cloudflare:
-
-```bash
-cloudflared tunnel login
-```
-
-2. Create the tunnel if you do not already have one:
-
-```bash
-cloudflared tunnel create dash14
-```
-
-3. List tunnels and note the tunnel ID:
-
-```bash
-cloudflared tunnel list
-```
-
-Cloudflare stores the generated credentials JSON under `~/.cloudflared/<tunnel-id>.json`. Copy that file into the deployment directory as:
-
-```bash
-cp ~/.cloudflared/<tunnel-id>.json deploy/cloudflared/credentials.json
-```
-
-If you already have an existing tunnel, you only need the matching credentials JSON file and tunnel ID.
 
 ## Compose Files
 
 The repository now uses two compose entrypoints:
 
-- `docker-compose.yml` is the tracked default for deployment. It expects `DASH14_IMAGE` to be set in `.env`.
+- `docker-compose.yml` is the tracked default for deployment. Set `DASH14_IMAGE` for the app and `TUNNEL_TOKEN` for `cloudflared` in `.env`.
 - `docker-compose.dev.yml` is a standalone local-development stack that builds `dash14:local` from source.
 
-The `.env` file is intentionally ignored so each machine can pin its own deployed tag without local edits to the tracked compose file.
-
-Example `.env`:
-
-```dotenv
-DASH14_IMAGE=ghcr.io/smith3v/dash14:v1.2.3
-```
+The `.env` file is ignored by Git. Keep the tunnel token private.
 
 On Synology NAS with Container Manager, point the project at the checked-out repository and use `docker-compose.yml` as the compose file it reads from disk. When you want to roll out a newer release, update `.env` instead of editing the compose file itself.
 
@@ -133,27 +90,24 @@ The generated files are static exports for inspection:
 
 Use the HTTP URLs in OBS for live updates.
 
-## Cloudflare Config
+## Cloudflare Tunnel
 
-Edit `deploy/cloudflared/config.yml`:
+1. In the Cloudflare dashboard, create or select a remotely managed
+   Cloudflare Tunnel.
+2. Copy the token value from the tunnel's Docker install command into
+   `TUNNEL_TOKEN` in `.env`.
+3. Add a **Published application** route for the overlay hostname and set
+   the service URL to `http://app:8081`.
 
-- set `tunnel` to your real tunnel ID
-- keep `credentials-file` as `/etc/cloudflared/credentials.json`
-- change `hostname` to the domain or subdomain that should serve the overlay
+[Cloudflare Tunnel setup guide](https://developers.cloudflare.com/tunnel/get-started/)
 
-The tunnel should point to the app:
-
-```yaml
-service: http://app:8081
-```
-
-Create the Cloudflare DNS route for that hostname:
+When moving an existing hostname, make sure its proxied DNS record points to
+the new tunnel. After updating the Compose file and token on the host,
+recreate only the tunnel container.
 
 ```bash
-cloudflared tunnel route dns <tunnel-id> <overlay.example.com>
+docker compose up -d --no-deps cloudflared
 ```
-
-Replace `<tunnel-id>` and `<overlay.example.com>` with the values configured in `deploy/cloudflared/config.yml`.
 
 ## Start The Stack
 
@@ -164,7 +118,7 @@ access to `runtime/data`, `runtime/out`, and `runtime/logs`.
 mkdir -p runtime/data runtime/out runtime/logs runtime/backups
 ```
 
-Set the image tag in `.env`, then start the deployment:
+Set the image tag and tunnel token in `.env`, then start the deployment.
 
 ```bash
 docker compose up -d
@@ -184,14 +138,15 @@ Cloudflare Tunnel publishes those through the configured hostname.
 1. Record the current checkout and image tag, and back up the runtime data and configs.
 2. Run `docker compose stop nginx` from the previous checkout to free port `8080`.
 3. Check out the new release, update the image tag in `.env`, add
-   `http.listen_address: "0.0.0.0:8081"` to the mounted app config, and change the
-   mounted tunnel origin to `http://app:8081`.
+   `http.listen_address: "0.0.0.0:8081"` to the mounted app config, and
+   [set up the tunnel token and route](#cloudflare-tunnel).
 4. Run `docker compose pull app` and
    `docker compose up -d --remove-orphans --force-recreate app cloudflared db-backup`.
    Verify the deployment and refresh the OBS sources.
 
 To roll back, stop the new stack, restore the previous checkout, image pin,
-and both mounted configs, then run `docker compose up -d --remove-orphans`.
+mounted configs, and the previous tunnel's hostname and DNS routing, then run
+`docker compose up -d --remove-orphans`.
 
 ## Verification
 
@@ -214,8 +169,8 @@ For local validation of the deployment assets before rollout, run:
 
 ```bash
 go test ./...
-docker compose config
-docker compose -f docker-compose.dev.yml config
+docker compose config --quiet
+docker compose -f docker-compose.dev.yml config --quiet
 ```
 
 ## Team Import In Containers
@@ -275,7 +230,7 @@ recovery after a host or disk failure:
 - `runtime/data/logos/` for imported team logos
 - `runtime/logs/` if you want to retain logs
 - `deploy/config/config.container.yaml` for the app configuration
-- `deploy/cloudflared/credentials.json` and `deploy/cloudflared/config.yml` for tunnel access
+- `.env` for the image tag and tunnel token
 
 If you move the deployment to another machine, those files are the state you need to bring with it.
 
