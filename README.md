@@ -205,6 +205,9 @@ What it does:
 - confirm game finish when eligible
 - reverse overlay sides
 
+For the proposed device handover and authenticated write API, see the
+[Remote14 control design](docs/remote14.md). This is future work.
+
 ## Admin Setup
 
 Use `/admin` in a private chat with the bot. A regular user can request access.
