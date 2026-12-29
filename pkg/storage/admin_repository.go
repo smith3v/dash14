@@ -171,6 +171,9 @@ func (r *UserRepository) RevokeAdminAccess(actorID, actorVersion, targetID, targ
 			return err
 		}
 
+		if err := clearRemote(tx.Model(&Game{}).Where("current_admin_user_id = ? AND remote_device_id <> 0", targetID)); err != nil {
+			return err
+		}
 		control := tx.Model(&Game{}).
 			Where("current_admin_user_id = ? AND status <> ?", targetID, GameStatusFinished).
 			Updates(map[string]any{"current_admin_user_id": 0, "control_chat_id": 0, "control_message_id": 0})

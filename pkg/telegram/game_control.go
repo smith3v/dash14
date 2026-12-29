@@ -148,6 +148,9 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 		if txGame == nil || !isControlMessage(txGame, chatID, messageID) {
 			return errStaleGameControl
 		}
+		if txGame.RemoteDeviceID != 0 {
+			return errStaleGameControl
+		}
 		if txGame.CurrentAdminUserID != userID {
 			return errScoringOwner
 		}

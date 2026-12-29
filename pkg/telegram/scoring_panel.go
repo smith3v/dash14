@@ -53,6 +53,7 @@ type scoringTransition struct {
 }
 
 type scoringState struct {
+	ControlEpoch  uint64            `json:"controlEpoch"`
 	GameID        uint              `json:"gameId"`
 	SetID         uint              `json:"setId"`
 	SetNumber     int               `json:"setNumber"`
@@ -65,11 +66,12 @@ type scoringState struct {
 }
 
 type scoringCommand struct {
-	GameID    uint      `json:"gameId"`
-	SetID     uint      `json:"setId"`
-	RequestID uuid.UUID `json:"requestId"`
-	Action    string    `json:"action"`
-	Revision  string    `json:"revision,omitempty"`
+	ControlEpoch uint64    `json:"controlEpoch"`
+	GameID       uint      `json:"gameId"`
+	SetID        uint      `json:"setId"`
+	RequestID    uuid.UUID `json:"requestId"`
+	Action       string    `json:"action"`
+	Revision     string    `json:"revision,omitempty"`
 }
 
 // RegisterScoringPanel adds the Mini App and its API to the existing server.
@@ -193,6 +195,9 @@ func (p *scoringPanel) respond(w http.ResponseWriter, r *http.Request, operator 
 		if match == nil {
 			return errNoCurrentGame
 		}
+		if match.RemoteDeviceID != 0 || cmd != nil && cmd.ControlEpoch != match.ControlEpoch {
+			return errScoringControlLost
+		}
 		if match.CurrentAdminUserID != operator.TelegramUserID {
 			if gameID != 0 {
 				return errScoringControlLost
@@ -280,7 +285,7 @@ func (cmd scoringCommand) apply(repo *storage.GameRepository, match *storage.Gam
 
 func panelGameState(match *storage.Game, set *storage.GameSet, home, guest *storage.Team) scoringState {
 	phase := match.EffectivePhase(set != nil && !set.IsFinished)
-	state := scoringState{
+	state := scoringState{ControlEpoch: match.ControlEpoch,
 		GameID: match.ID, SetNumber: match.CurrentSetNumber, Phase: phase, HomeSide: match.HomeTeamSide,
 		Home:  scoringTeam{Name: home.Name, SetsWon: match.HomeSetsWon},
 		Guest: scoringTeam{Name: guest.Name, SetsWon: match.GuestSetsWon},

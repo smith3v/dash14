@@ -76,13 +76,14 @@ func (r *GameRepository) ReplacePlannedGame(
 	result := r.db.
 		Model(&Game{}).
 		Where(
-			"id = ? AND status = ? AND home_team_id = ? AND guest_team_id = ?",
+			"remote_device_id = 0 AND id = ? AND status = ? AND home_team_id = ? AND guest_team_id = ?",
 			gameID,
 			GameStatusPlanned,
 			expectedHomeTeamID,
 			expectedGuestTeamID,
 		).
 		Updates(map[string]any{
+			"revision":              gorm.Expr("revision + 1"),
 			"home_team_id":          newHomeTeamID,
 			"guest_team_id":         newGuestTeamID,
 			"home_team_side":        "left",
@@ -198,6 +199,7 @@ func (r *GameRepository) SaveSet(set *GameSet) error {
 // game and owner still match. A score saved during /game is left intact.
 func (r *GameRepository) SetGameControl(expected *Game, adminID, chatID int64, messageID int) error {
 	result := r.db.Model(&Game{}).
+		Where("control_epoch = ? AND remote_device_id = ?", expected.ControlEpoch, expected.RemoteDeviceID).
 		Where("id = ? AND status <> ? AND current_admin_user_id = ? AND home_team_id = ? AND guest_team_id = ?",
 			expected.ID, GameStatusFinished, expected.CurrentAdminUserID, expected.HomeTeamID, expected.GuestTeamID).
 		Updates(map[string]any{

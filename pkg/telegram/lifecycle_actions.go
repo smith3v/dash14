@@ -46,7 +46,11 @@ func nextLifecycleAction(match *storage.Game, set *storage.GameSet) string {
 
 // callbackRevision identifies the displayed set and phase within a control message.
 func callbackRevision(match *storage.Game, set *storage.GameSet) string {
-	return fmt.Sprintf("%x/%x/%s", match.CurrentSetNumber, activeSetID(set), match.Status)
+	revision := fmt.Sprintf("%x/%x/%s", match.CurrentSetNumber, activeSetID(set), match.Status)
+	if match.ControlEpoch != 0 {
+		revision += fmt.Sprintf("/%x", match.ControlEpoch)
+	}
+	return revision
 }
 
 func gameCallbackData(action string, match *storage.Game, set *storage.GameSet) string {
@@ -122,6 +126,10 @@ func saveLifecycleAction(repo *storage.GameRepository, match *storage.Game, set 
 		return nil, err
 	}
 	applyGameState(match, next)
+	match.Revision++
+	if action == finishMatch {
+		match.RemoteControl = storage.RemoteControl{}
+	}
 	if err := repo.SaveGame(match); err != nil {
 		return nil, err
 	}

@@ -51,7 +51,11 @@ func DeriveGamePhase(status GameStatus, hasActiveSet bool) GamePhase {
 // match state: which teams are playing, how many sets each has won, which set
 // is current, and administrative metadata for the Telegram control panel.
 type Game struct {
-	ID uint `gorm:"primarykey"`
+	// ControlEpoch invalidates delayed Telegram actions across handovers.
+	ControlEpoch  uint64 `gorm:"not null;default:0" json:"-"`
+	Revision      uint64 `gorm:"not null;default:0" json:"-"`
+	RemoteControl `gorm:"embedded" json:"-"`
+	ID            uint `gorm:"primarykey"`
 
 	// HomeTeamID and GuestTeamID reference the teams table.
 	HomeTeamID  uint `gorm:"not null"`

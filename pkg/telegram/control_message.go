@@ -32,6 +32,9 @@ func findActiveSet(repo activeSetReader, gameID uint) (*storage.GameSet, error) 
 
 func (r *Router) gameControlView(match *storage.Game, home, guest *storage.Team, set *storage.GameSet, private bool) controlView {
 	view := buildGameControlMessage(match, home.Name, guest.Name, set)
+	if match.RemoteDeviceID != 0 {
+		return remoteView(view, match)
+	}
 	if private && r.scoringPanelURL != "" && match.Status != storage.GameStatusFinished {
 		view.Keyboard.InlineKeyboard = append([][]models.InlineKeyboardButton{
 			{{Text: "Open scoring panel", WebApp: &models.WebAppInfo{URL: fmt.Sprintf("%s?gameId=%d", r.scoringPanelURL, match.ID)}}},

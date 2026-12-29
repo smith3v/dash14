@@ -71,12 +71,16 @@ func defaultRuntimeDeps() runtimeDeps {
 			r := telegram.NewRouter(b, logger, b, users, teams)
 			r.SetGameServices(games, gameChanged)
 			r.Register()
-			if cfg.ScoringPanelURL == "" {
-				return b.Start, nil
+			runRemote := r.RegisterRemote(mux)
+			var runPanel func(context.Context)
+			if cfg.ScoringPanelURL != "" {
+				runPanel = r.RegisterScoringPanel(mux, cfg.Token, cfg.ScoringPanelURL)
 			}
-			runPanel := r.RegisterScoringPanel(mux, cfg.Token, cfg.ScoringPanelURL)
 			return func(ctx context.Context) {
-				go runPanel(ctx)
+				go runRemote(ctx)
+				if runPanel != nil {
+					go runPanel(ctx)
+				}
 				b.Start(ctx)
 			}, nil
 		},

@@ -189,7 +189,7 @@ async function submit(button) {
 function act(button, action, revision) {
   if (!canSubmit() || (!revision && !state.setId)) return;
   actionRejected = false;
-  pending = {action, revision, gameId: state.gameId, setId: state.setId, requestId: crypto.randomUUID()};
+  pending = {action, revision, controlEpoch: state.controlEpoch, gameId: state.gameId, setId: state.setId, requestId: crypto.randomUUID()};
   void submit(button);
 }
 

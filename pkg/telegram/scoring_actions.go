@@ -30,6 +30,7 @@ func isScoringAction(action string) bool {
 // Callers check authorization and lifecycle in the enclosing transaction.
 func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *storage.GameSet, action string) error {
 	if action == switchSides {
+		match.Revision++
 		phase := match.EffectivePhase(set != nil)
 		applyGameState(match, game.ReverseOverlaySides(toGameState(match, phase)).Game)
 		if err := repo.SaveGame(match); err != nil {
@@ -61,6 +62,7 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 
 	changed := set.HomeScore != result.Set.HomeScore || set.GuestScore != result.Set.GuestScore
 	if changed {
+		match.Revision++
 		set.HomeScore = result.Set.HomeScore
 		set.GuestScore = result.Set.GuestScore
 		if err := repo.SaveSet(set); err != nil {
@@ -70,6 +72,8 @@ func saveScoringAction(repo *storage.GameRepository, match *storage.Game, set *s
 	if result.SideSwitch {
 		match.HomeTeamSide, match.GuestTeamSide = match.GuestTeamSide, match.HomeTeamSide
 		match.SideSwitchedInSet5 = result.Set.SideSwitchedInSet5
+	}
+	if changed || result.SideSwitch {
 		if err := repo.SaveGame(match); err != nil {
 			return err
 		}

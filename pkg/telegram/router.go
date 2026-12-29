@@ -28,6 +28,8 @@ type GameStore interface {
 // Handler dependencies (database repositories, renderer, etc.) will be added
 // as fields here in subsequent tasks.
 type Router struct {
+	pairs               pairingQueue
+	remoteEdits         chan uint
 	b                   *bot.Bot
 	logger              *slog.Logger
 	client              BotClient
@@ -75,6 +77,10 @@ func (r *Router) SetGameServices(games GameStore, gameChanged func()) {
 // Register wires all command and callback handlers onto the bot.
 // The implementations are stubs; full handler logic is added in later tasks.
 func (r *Router) Register() {
+	for _, cmd := range []string{"/pair", "/devices", "/unpair"} {
+		r.b.RegisterHandler(bot.HandlerTypeMessageText, cmd, bot.MatchTypePrefix, r.handleDevice)
+	}
+	r.b.RegisterHandler(bot.HandlerTypeCallbackQueryData, "remote:", bot.MatchTypePrefix, r.handleDisconnect)
 	r.b.RegisterHandler(bot.HandlerTypeMessageText, "/start", bot.MatchTypeExact, r.handleStart)
 	r.b.RegisterHandler(bot.HandlerTypeMessageText, "/stop", bot.MatchTypeExact, r.handleStop)
 	r.b.RegisterHandler(bot.HandlerTypeMessageText, "/admin", bot.MatchTypeExact, r.handleAdmin)
