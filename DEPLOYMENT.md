@@ -1,181 +1,49 @@
 # Deployment
 
-`dash14` can be deployed as a Compose stack with:
+For a test bot, use the [local stack](#local-testing-with-a-telegram-test-bot).
+For production, use [docker-compose.yml](docker-compose.yml) from the
+repository root. On Synology, select this file in Container Manager.
 
-- `app` running `dash14` and serving the overlays over HTTP
-- `db-backup` taking daily SQLite snapshots
-- `cloudflared` publishing the app endpoint on your domain
+## Production
 
-The canonical stack definition lives in `docker-compose.yml`. Set the app
-image tag and Cloudflare Tunnel token in a local `.env` file. Compose builds
-the backup image from `deploy/backup`.
-
-Release images published by GitHub Actions are pushed to:
-
-- `ghcr.io/smith3v/dash14:<git-tag>`
-
-Examples:
-
-- `ghcr.io/smith3v/dash14:v0.1.0`
-- `ghcr.io/smith3v/dash14:v1.2.3`
-
-## Runtime Contract
-
-- `dash14` reads a mounted YAML config file.
-- Template files are baked into the app image.
-- SQLite, team logos, static overlay exports, and logs live on mounted writable storage.
-- Go serves the overlay pages, logos, updater, and `GET /api/v1/game` on port `8081` in the app container.
-- Compose publishes the app on host loopback at `127.0.0.1:8080`. Cloudflare Tunnel connects directly to `http://app:8081` over the Compose network.
-
-Release images support `linux/arm64` and `linux/amd64`, including Apple Silicon Docker hosts and Intel Docker hosts.
-
-## Required Files
-
-Create these local deployment files from the tracked examples:
+Create the local configuration on first install. Keep both files private.
 
 ```bash
 cp .env.example .env
 cp deploy/config/config.container.example.yaml deploy/config/config.container.yaml
-```
-
-## Compose Files
-
-The repository now uses two compose entrypoints:
-
-- `docker-compose.yml` is the tracked default for deployment. Set `DASH14_IMAGE` for the app and `TUNNEL_TOKEN` for `cloudflared` in `.env`.
-- `docker-compose.dev.yml` is a standalone local-development stack that builds `dash14:local` from source.
-
-The `.env` file is ignored by Git. Keep the tunnel token private.
-
-On Synology NAS with Container Manager, point the project at the checked-out repository and use `docker-compose.yml` as the compose file it reads from disk. When you want to roll out a newer release, update `.env` instead of editing the compose file itself.
-
-## App Config
-
-Edit `deploy/config/config.container.yaml` using `deploy/config/config.container.example.yaml` as the template for the container layout used by the compose stack.
-
-These paths match the current image and compose wiring:
-
-- `./runtime/data` -> `/data`
-- `./runtime/out` -> `/out`
-- `./runtime/logs` -> `/logs`
-- templates are baked into the image at `/app/templates`
-
-Set `telegram.token` and keep `http.listen_address: "0.0.0.0:8081"` so Docker and Cloudflared can reach the app.
-
-To enable the Telegram scoring panel, set `telegram.scoring_panel_url` to the
-public HTTPS address of the same app, for example
-`https://overlay.example.com/scoring`. The tunnel terminates HTTPS and routes the
-panel and overlay to the same Go listener. Restart the app and open `/game` in
-the operator’s private chat with the bot.
-
-The game log API under `/api/v1/games` is off by default. The tunnel forwards
-every path of the app, so setting `http.public_game_log: true` makes the
-history of every started game public on your hostname: team names, set and
-point scores, and timing. Planned games are never listed. Enable it only if
-that history may be public, or restrict `/api/v1/games*` in Cloudflare (for
-example with a Cloudflare Access policy). See
-[docs/2026-12-05-game-log-api.md](docs/2026-12-05-game-log-api.md).
-
-Set all four overlay template paths in `deploy/config/config.container.yaml`:
-
-- `overlay.planned_template_path: /app/templates/planned.html.tmpl`
-- `overlay.live_template_path: /app/templates/live.html.tmpl`
-- `overlay.intermission_template_path: /app/templates/intermission.html.tmpl`
-- `overlay.finished_template_path: /app/templates/finished.html.tmpl`
-
-The generated files are static exports for inspection:
-
-- `/out/overlay.html` for the main overlay
-- `/out/intermission.html` for the standalone scoreboard
-
-Use the HTTP URLs in OBS for live updates.
-
-## Cloudflare Tunnel
-
-1. In the Cloudflare dashboard, create or select a remotely managed
-   Cloudflare Tunnel.
-2. Copy the token value from the tunnel's Docker install command into
-   `TUNNEL_TOKEN` in `.env`.
-3. Add a **Published application** route for the overlay hostname and set
-   the service URL to `http://app:8081`.
-
-[Cloudflare Tunnel setup guide](https://developers.cloudflare.com/tunnel/get-started/)
-
-When moving an existing hostname, make sure its proxied DNS record points to
-the new tunnel. After updating the Compose file and token on the host,
-recreate only the tunnel container.
-
-```bash
-docker compose up -d --no-deps cloudflared
-```
-
-## Start The Stack
-
-Create the runtime directories once. Give the image's `dash14` user write
-access to `runtime/data`, `runtime/out`, and `runtime/logs`.
-
-```bash
 mkdir -p runtime/data runtime/out runtime/logs runtime/backups
 ```
 
-Set the image tag and tunnel token in `.env`, then start the deployment.
+- In `.env`, set `DASH14_IMAGE` to a published
+  `ghcr.io/smith3v/dash14:<git-tag>` and set `TUNNEL_TOKEN` to the token
+  from the remotely managed Cloudflare Tunnel's Docker install command.
+- In `deploy/config/config.container.yaml`, set `telegram.token`. Keep
+  `http.listen_address` at `0.0.0.0:8081` and the database under `/data`.
+  Give the image's `dash14` user write access to the host directories
+  `runtime/data`, `runtime/out` and `runtime/logs`.
+- In Cloudflare, add a **Published application** route for the hostname
+  pointing to `http://app:8081`. Check that DNS points to this tunnel.
+  The route exposes all paths. Leave the [game log](README.md#game-log-api)
+  disabled unless match history can be public or access is restricted.
+
+Start the stack and verify the app, tunnel and backup service.
 
 ```bash
 docker compose up -d
-```
-
-For local development, see [Local testing with a Telegram test bot](#local-testing-with-a-telegram-test-bot).
-
-The app serves the overlays on the local Compose endpoint at:
-
-- `http://127.0.0.1:8080/overlay.html`
-- `http://127.0.0.1:8080/intermission.html`
-
-Cloudflare Tunnel publishes those through the configured hostname.
-
-## Upgrade from the Nginx stack
-
-1. Record the current checkout and image tag, and back up the runtime data and configs.
-2. Run `docker compose stop nginx` from the previous checkout to free port `8080`.
-3. Check out the new release, update the image tag in `.env`, add
-   `http.listen_address: "0.0.0.0:8081"` to the mounted app config, and
-   [set up the tunnel token and route](#cloudflare-tunnel).
-4. Run `docker compose pull app` and
-   `docker compose up -d --remove-orphans --force-recreate app cloudflared db-backup`.
-   Verify the deployment and refresh the OBS sources.
-
-To roll back, stop the new stack, restore the previous checkout, image pin,
-mounted configs, and the previous tunnel's hostname and DNS routing, then run
-`docker compose up -d --remove-orphans`.
-
-## Verification
-
-After bringing the stack up, run:
-
-```bash
 docker compose ps
-docker compose logs app
-docker compose logs cloudflared
-docker compose logs db-backup
-curl http://127.0.0.1:8080/
-curl http://127.0.0.1:8080/overlay.html
-curl http://127.0.0.1:8080/intermission.html
-curl http://127.0.0.1:8080/api/v1/game
+docker compose logs app cloudflared db-backup
+curl -fsS http://127.0.0.1:8080/api/v1/game
 ```
 
-Repeat the HTTP checks on the public HTTPS hostname after starting the tunnel.
+Check `/overlay.html` and `/intermission.html` on both the local address
+and the public HTTPS hostname. See [Telegram setup](README.md#telegram)
+for the first admin and optional scoring panel.
 
-For local validation of the deployment assets before rollout, run:
+To upgrade, back up the data and configuration, update `DASH14_IMAGE` in
+`.env` and run `docker compose pull app` followed by `docker compose up -d`.
+After rotating the tunnel token, run `docker compose up -d --no-deps cloudflared`.
 
-```bash
-go test ./...
-docker compose config --quiet
-docker compose -f docker-compose.dev.yml config --quiet
-```
-
-## Team Import In Containers
-
-To import teams and logos with the containerized app, mount the source YAML and logo files into the app container and run the one-shot import mode:
+## Team import
 
 ```bash
 docker compose run --rm \
@@ -188,7 +56,7 @@ docker compose run --rm \
 
 Imported logos are copied into `/data/logos`, which persists on the host under `runtime/data/logos`.
 
-## Persistence And Backups
+## Backups and recovery
 
 The production Compose service `db-backup` reads `sqlite.path` from the
 mounted app configuration and takes an online SQLite snapshot. Keep the
@@ -201,8 +69,7 @@ The image starts `schedule.sh`, which checks once a minute and calls
 
 Snapshots are verified before publication and kept in `runtime/backups/` for
 14 days. The service prunes expired snapshots after a successful backup.
-For an existing deployment, start the new service with
-`docker compose up -d --build db-backup`. To take an additional snapshot and
+To take an additional snapshot and
 find its filename, run:
 
 ```bash
@@ -234,15 +101,6 @@ recovery after a host or disk failure:
 
 If you move the deployment to another machine, those files are the state you need to bring with it.
 
-## OBS Wiring
-
-Use two OBS Browser Sources in URL mode:
-
-- `overlay.html` for normal match presentation
-- `intermission.html` for pre-match and between-set scenes
-
-Both pages update scores in place, including partial scores in the active set. The main overlay reloads once when it switches layouts. The standalone intermission page keeps its document across match phases.
-
 ## Local testing with a Telegram test bot
 
 From the repository root, prepare the ignored dev config and isolated runtime directories:
@@ -272,7 +130,7 @@ sqlite3 runtime/dev/data/dash14.db \
   'UPDATE users SET is_admin = 1 WHERE telegram_user_id = 123456789;'
 ```
 
-Open both overlay URLs in a browser or OBS. Use `/plan` and `/game` to start
+Open [both overlay URLs](README.md#obs) on port `8080` in a browser or OBS. Use `/plan` and `/game` to start
 a match. Add and undo a point to check in-place updates, then finish a set
 to check that only the main overlay reloads. The dev stack reloads edited
 templates automatically. Add `?updates=off` to freeze an overlay for inspection.
