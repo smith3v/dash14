@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -19,10 +20,9 @@ import (
 )
 
 type pairing struct {
-	device   storage.RemoteDevice
-	secret   string
-	expires  time.Time
-	attempts int
+	device  storage.RemoteDevice
+	secret  string
+	expires time.Time
 }
 
 type pairingQueue struct {
@@ -120,11 +120,8 @@ func (r *Router) redeem(ctx context.Context, code, secret string) (string, error
 	if p == nil || !time.Now().Before(p.expires) {
 		return "", storage.ErrAdminUnauthorized
 	}
-	if p.secret != verifier(secret) {
-		p.attempts++
-		if p.attempts >= 5 {
-			delete(q.pending, code)
-		}
+	// A caller that knows only the short code must not be able to cancel pairing.
+	if subtle.ConstantTimeCompare([]byte(p.secret), []byte(verifier(secret))) != 1 {
 		return "", storage.ErrAdminUnauthorized
 	}
 	if p.device.Owner == 0 {
@@ -165,7 +162,12 @@ func (r *Router) remoteSelfUnpair(w http.ResponseWriter, req *http.Request) {
 		remoteError(w, storage.ErrAdminUnauthorized)
 		return
 	}
-	if !decodeRemote(w, req, &struct{}{}) {
+	var body *struct{}
+	if !decodeRemote(w, req, &body) {
+		return
+	}
+	if body == nil {
+		remoteError(w, errInvalid)
 		return
 	}
 

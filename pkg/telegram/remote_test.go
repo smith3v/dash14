@@ -131,6 +131,8 @@ func TestRemoteDeviceSelfUnpair(t *testing.T) {
 		t.Fatalf("unpair without token returned %d", got)
 	}
 	f.call(t, "/unpair", `{"id":"2"}`, 400)
+	f.call(t, "/unpair", `null`, 400)
+	f.call(t, "/device", "", 200)
 	result := f.call(t, "/unpair", `{}`, 200)
 	if result["unpaired"] != true || result["notified"] != true {
 		t.Fatal("unpair did not confirm revocation and notification")
@@ -157,6 +159,9 @@ func TestRemoteFiveDigitPairing(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"code":%q,"secret":%q}`, code, p["secret"])
 	f.call(t, "/redeem", body, 409)
+	for range 6 {
+		f.call(t, "/redeem", fmt.Sprintf(`{"code":%q,"secret":"incorrect"}`, code), 401)
+	}
 	f.r.handleDevice(t.Context(), nil, makeTextUpdate(11, 11, "/pair "+code))
 	f.call(t, "/redeem", body, 200)
 	f.call(t, "/redeem", body, 401)

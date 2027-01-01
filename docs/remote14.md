@@ -26,7 +26,8 @@ All paths below are relative to `/api/v1/control`. Send JSON bodies up to
    Older firmware can omit `code_format` to receive the legacy hexadecimal
    code and use `/pair CODE NAME`.
 3. Send `POST /redeem` with `{"code":"…","secret":"…"}`. Before approval
-   this returns 409. Five incorrect secrets invalidate the request.
+   this returns 409. An incorrect secret returns 401 and leaves the pending
+   request intact.
    On success store the returned `token` securely. It is issued once.
    If lost, remove the device and pair again.
 4. Send `Authorization: Bearer TOKEN` on all remaining calls. Use
