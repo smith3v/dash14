@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -41,12 +42,13 @@ var deviceName = regexp.MustCompile("^[A-Za-z0-9_-]{1,32}$")
 
 func (r *Router) beginPair(w http.ResponseWriter, req *http.Request) {
 	var body struct {
-		Name string `json:"name"`
+		Name       string `json:"name"`
+		CodeFormat string `json:"code_format"`
 	}
 	if !decodeRemote(w, req, &body) {
 		return
 	}
-	if !deviceName.MatchString(body.Name) {
+	if !deviceName.MatchString(body.Name) || (body.CodeFormat != "" && body.CodeFormat != "digits") {
 		remoteError(w, errInvalid)
 		return
 	}
@@ -71,9 +73,23 @@ func (r *Router) beginPair(w http.ResponseWriter, req *http.Request) {
 			delete(q.pending, code)
 		}
 	}
-	code, secret := randomHex(5), randomHex(32)
-	for q.pending[code] != nil {
-		code = randomHex(5)
+	secret := randomHex(32)
+	var code string
+	for {
+		if body.CodeFormat == "digits" {
+			n, err := rand.Int(rand.Reader, big.NewInt(100000))
+			if err != nil {
+				q.Unlock()
+				remoteError(w, err)
+				return
+			}
+			code = fmt.Sprintf("%05d", n.Int64())
+		} else {
+			code = randomHex(5)
+		}
+		if q.pending[code] == nil {
+			break
+		}
 	}
 	q.pending[code] = &pairing{device: storage.RemoteDevice{Name: body.Name}, secret: verifier(secret), expires: now.Add(5 * time.Minute)}
 	q.Unlock()
@@ -134,13 +150,14 @@ func (r *Router) handleDevice(ctx context.Context, _ *bot.Bot, u *models.Update)
 		return
 	}
 	args := strings.Fields(u.Message.Text)
-	text := "Use /pair CODE NAME, /devices or /unpair ID."
+	text := "Use /pair CODE, /devices or /unpair ID."
 	switch {
-	case len(args) == 3 && args[0] == "/pair":
+	case (len(args) == 2 || len(args) == 3) && args[0] == "/pair":
 		text = "Invalid or expired pairing request."
 		r.pairs.Lock()
 		p := r.pairs.pending[args[1]]
-		if p != nil && p.device.Owner == 0 && time.Now().Before(p.expires) && p.device.Name == args[2] {
+		if p != nil && p.device.Owner == 0 && time.Now().Before(p.expires) && ((len(args) == 2 && len(args[1]) == 5) ||
+			(len(args) == 3 && p.device.Name == args[2])) {
 			p.device.Owner, p.device.Version = id, admin.AdminVersion
 			text = "Approved " + p.device.Name + ". Complete pairing on the device."
 		}

@@ -119,6 +119,21 @@ func eventBody(session string, revision int, action, team string) string {
 	return fmt.Sprintf(`{"session_id":%q,"event_id":"e%d","expected_revision":%d,"set_number":1,"type":%q,"team":%q,"source":"score14","occurred_at":"2026-12-26T14:32:18Z"}`, session, revision, revision, action, team)
 }
 
+func TestRemoteFiveDigitPairing(t *testing.T) {
+	f := newRemote(t)
+	f.call(t, "/pair", `{"name":"court1","code_format":"bad"}`, 400)
+	p := f.call(t, "/pair", `{"name":"court2","code_format":"digits"}`, 200)
+	code := p["code"].(string)
+	if len(code) != 5 || strings.Trim(code, "0123456789") != "" {
+		t.Fatal("pairing code is not five decimal digits")
+	}
+	body := fmt.Sprintf(`{"code":%q,"secret":%q}`, code, p["secret"])
+	f.call(t, "/redeem", body, 409)
+	f.r.handleDevice(t.Context(), nil, makeTextUpdate(11, 11, "/pair "+code))
+	f.call(t, "/redeem", body, 200)
+	f.call(t, "/redeem", body, 401)
+}
+
 func TestRemoteReplay(t *testing.T) {
 	f := newRemote(t)
 	s := f.claim(t, "a")

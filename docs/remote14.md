@@ -16,13 +16,15 @@ a server without control support. Use one Dash14 process per database.
 All paths below are relative to `/api/v1/control`. Send JSON bodies up to
 4096 bytes. Responses use JSON and `Cache-Control: no-store`.
 
-1. Send `POST /pair` with `{"name":"court1"}`. Names allow 1–32 ASCII
-   letters, digits, underscores or hyphens. The response contains a 10-digit
-   hexadecimal `code` and a private `secret`. Display only the name and code.
-2. On the admin's own device, verify both values and send
-   `/pair CODE court1` in a private bot chat. Approve only a request you
+1. Send `POST /pair` with `{"name":"court1","code_format":"digits"}`. Names
+   allow 1–32 ASCII letters, digits, underscores or hyphens. The response
+   contains a five-digit `code` string and a private `secret`. Preserve
+   leading zeros. Display the code and device name on the handheld.
+2. Send `/pair CODE` in a private admin chat with the bot. Approve only a request you
    initiated. Codes expire in five minutes or on server restart. The server
    accepts 20 new requests per minute across the instance.
+   Older firmware can omit `code_format` to receive the legacy hexadecimal
+   code and use `/pair CODE NAME`.
 3. Send `POST /redeem` with `{"code":"…","secret":"…"}`. Before approval
    this returns 409. Five incorrect secrets invalidate the request.
    On success store the returned `token` securely. It is issued once.
