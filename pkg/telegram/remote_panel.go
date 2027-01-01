@@ -18,6 +18,8 @@ func (r *Router) RegisterRemote(mux *http.ServeMux) func(context.Context) {
 	control.HandleFunc("POST "+controlPath+"/pair", r.beginPair)
 	control.HandleFunc("POST "+controlPath+"/redeem", r.redeemPair)
 	control.HandleFunc("GET "+controlPath+"/game", r.serveRemote)
+	control.HandleFunc("GET "+controlPath+"/device", r.remoteDeviceInfo)
+	control.HandleFunc("POST "+controlPath+"/unpair", r.remoteSelfUnpair)
 	control.HandleFunc("POST "+controlPath+"/games/{id}/{operation}", r.serveRemote)
 	mux.Handle(controlPath+"/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

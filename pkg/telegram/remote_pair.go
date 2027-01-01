@@ -140,6 +140,72 @@ func (r *Router) redeem(ctx context.Context, code, secret string) (string, error
 	return token, err
 }
 
+func (r *Router) remoteDeviceInfo(w http.ResponseWriter, req *http.Request) {
+	key := remoteVerifier(req)
+	if key == "" {
+		remoteError(w, storage.ErrAdminUnauthorized)
+		return
+	}
+	var device storage.RemoteDevice
+	err := r.games.WithinTxContext(req.Context(), func(repo *storage.GameRepository) error {
+		var err error
+		device, err = repo.AuthenticateRemote(key)
+		return err
+	})
+	if err != nil {
+		remoteError(w, err)
+		return
+	}
+	scoringJSON(w, http.StatusOK, map[string]string{"id": strconv.FormatUint(uint64(device.ID), 10)})
+}
+
+func (r *Router) remoteSelfUnpair(w http.ResponseWriter, req *http.Request) {
+	key := remoteVerifier(req)
+	if key == "" {
+		remoteError(w, storage.ErrAdminUnauthorized)
+		return
+	}
+	if !decodeRemote(w, req, &struct{}{}) {
+		return
+	}
+
+	var device storage.RemoteDevice
+	var gameID uint
+	r.gameActionMu.Lock()
+	err := r.games.WithinTxContext(req.Context(), func(repo *storage.GameRepository) error {
+		var err error
+		device, err = repo.AuthenticateRemote(key)
+		if err != nil {
+			return err
+		}
+		m, err := repo.GetCurrentGame()
+		if err != nil {
+			return err
+		}
+		if m != nil && m.RemoteDeviceID == device.ID {
+			gameID = m.ID
+		}
+		return repo.UnpairDevice(device.Owner, device.ID)
+	})
+	r.gameActionMu.Unlock()
+	if err != nil {
+		remoteError(w, err)
+		return
+	}
+	if gameID != 0 {
+		r.refreshRemote(gameID)
+	}
+
+	// Revocation has committed. A disconnected HTTP client must not cancel the notice.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 2*time.Second)
+	defer cancel()
+	_, notifyErr := r.client.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: device.Owner,
+		Text:   fmt.Sprintf("Device %s (ID %d) was unpaired at the device's request.", device.Name, device.ID),
+	})
+	scoringJSON(w, http.StatusOK, map[string]bool{"unpaired": true, "notified": notifyErr == nil})
+}
+
 func (r *Router) handleDevice(ctx context.Context, _ *bot.Bot, u *models.Update) {
 	id := senderID(u)
 	if u.Message.Chat.Type != models.ChatTypePrivate || u.Message.Chat.ID != id {

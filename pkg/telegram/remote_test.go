@@ -119,6 +119,34 @@ func eventBody(session string, revision int, action, team string) string {
 	return fmt.Sprintf(`{"session_id":%q,"event_id":"e%d","expected_revision":%d,"set_number":1,"type":%q,"team":%q,"source":"score14","occurred_at":"2026-12-26T14:32:18Z"}`, session, revision, revision, action, team)
 }
 
+func TestRemoteDeviceSelfUnpair(t *testing.T) {
+	f := newRemote(t)
+	f.claim(t, "before-unpair")
+	other := f.pair(t)
+	info := f.call(t, "/device", "", 200)
+	if info["id"] != "1" {
+		t.Fatal("wrong authenticated device ID")
+	}
+	if got := f.request("", "/unpair", `{}`).Code; got != 401 {
+		t.Fatalf("unpair without token returned %d", got)
+	}
+	f.call(t, "/unpair", `{"id":"2"}`, 400)
+	result := f.call(t, "/unpair", `{}`, 200)
+	if result["unpaired"] != true || result["notified"] != true {
+		t.Fatal("unpair did not confirm revocation and notification")
+	}
+	messages := f.r.client.(*FakeBot).SentMessages()
+	if len(messages) == 0 || messages[len(messages)-1].ChatID != 11 ||
+		!strings.Contains(messages[len(messages)-1].Text, "unpaired at the device's request") {
+		t.Fatal("owner did not receive the unpair notice")
+	}
+	f.call(t, "/unpair", `{}`, 401)
+	f.call(t, "/device", "", 401)
+	f.call(t, "/game", "", 401)
+	f.token = other
+	f.claim(t, "after-unpair")
+}
+
 func TestRemoteFiveDigitPairing(t *testing.T) {
 	f := newRemote(t)
 	f.call(t, "/pair", `{"name":"court1","code_format":"bad"}`, 400)
