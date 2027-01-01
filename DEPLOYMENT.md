@@ -43,6 +43,32 @@ To upgrade, back up the data and configuration, update `DASH14_IMAGE` in
 `.env` and run `docker compose pull app` followed by `docker compose up -d`.
 After rotating the tunnel token, run `docker compose up -d --no-deps cloudflared`.
 
+### Verify a Remote14 release
+
+Use an image built from a release that includes Remote14 control. Updating
+the Cloudflare connector alone cannot add the API to an older app image.
+Run the same credential-free checks against the app listener and the test
+or production hostname after each rollout.
+
+```bash
+python3 deploy/check-remote14.py http://127.0.0.1:8080
+python3 deploy/check-remote14.py https://overlay.heren11.nl
+```
+
+If only the HTTPS checks fail, confirm that the published hostname reaches
+the same app listener and preserves the request method, body and
+`Authorization` header. Keep `/api/v1/control/*` out of Cloudflare cache rules
+that override origin headers. If the POST requests return `405` with
+`Allow: GET, HEAD` and the game check returns `404` on the app listener,
+inspect the running image and upgrade it.
+
+Check `/overlay.html`, `/intermission.html` and `/scoring` if enabled.
+On the test hostname, complete a [pairing](docs/remote14.md#pair-a-device)
+with the private test bot chat. Confirm redemption returns `409` before
+approval and succeeds once after approval. Use the resulting bearer token
+for `GET /api/v1/control/game` and confirm it returns `200` through HTTPS.
+Revoke with `/unpair ID` and confirm the same request returns `401`.
+
 ## Team import
 
 ```bash

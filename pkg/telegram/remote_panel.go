@@ -12,10 +12,17 @@ import (
 )
 
 func (r *Router) RegisterRemote(mux *http.ServeMux) func(context.Context) {
-	mux.HandleFunc("POST "+controlPath+"/pair", r.beginPair)
-	mux.HandleFunc("POST "+controlPath+"/redeem", r.redeemPair)
-	mux.HandleFunc("GET "+controlPath+"/game", r.serveRemote)
-	mux.HandleFunc("POST "+controlPath+"/games/{id}/{operation}", r.serveRemote)
+	// Own the whole control namespace on the overlay listener. Set no-store
+	// before dispatch so it also covers router-generated errors.
+	control := http.NewServeMux()
+	control.HandleFunc("POST "+controlPath+"/pair", r.beginPair)
+	control.HandleFunc("POST "+controlPath+"/redeem", r.redeemPair)
+	control.HandleFunc("GET "+controlPath+"/game", r.serveRemote)
+	control.HandleFunc("POST "+controlPath+"/games/{id}/{operation}", r.serveRemote)
+	mux.Handle(controlPath+"/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		control.ServeHTTP(w, req)
+	}))
 	r.remoteEdits = make(chan uint, 16)
 	return r.runRemoteEdits
 }
