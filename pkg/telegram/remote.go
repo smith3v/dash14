@@ -141,9 +141,17 @@ type remoteResult struct {
 	refresh     bool
 }
 
-func (r *Router) serveRemote(w http.ResponseWriter, req *http.Request) {
+func remoteVerifier(req *http.Request) string {
 	token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) != 64 {
+		return ""
+	}
+	return verifier(token)
+}
+
+func (r *Router) serveRemote(w http.ResponseWriter, req *http.Request) {
+	key := remoteVerifier(req)
+	if key == "" {
 		remoteError(w, storage.ErrAdminUnauthorized)
 		return
 	}
@@ -151,7 +159,7 @@ func (r *Router) serveRemote(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := r.commitRemote(req.Context(), verifier(token), cmd)
+	result, err := r.commitRemote(req.Context(), key, cmd)
 	if err != nil {
 		remoteError(w, err)
 		return

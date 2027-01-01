@@ -34,6 +34,18 @@ All paths below are relative to `/api/v1/control`. Send JSON bodies up to
    Revoking admin access invalidates that admin's credentials even if the
    role is later restored.
 
+### Unpair from a device
+
+An authenticated `GET /device` returns the current device ID as a decimal
+string in `{"id":"7"}`. Display `/unpair 7` as the Telegram command.
+
+Send an authenticated `POST /unpair` with `{}` to revoke the device
+identified by the bearer token. Dash14 releases control held by that device
+and sends a private Telegram notice to its owner. A successful response is
+`{"unpaired":true,"notified":true}`. If Telegram is unavailable, the
+revocation still succeeds and `notified` is false. Subsequent requests with
+the old token return 401.
+
 ## Claim and handover
 
 `GET /game` returns `{"game":null}` when the admin owns no current match.
