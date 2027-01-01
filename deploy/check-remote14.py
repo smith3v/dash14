@@ -28,6 +28,7 @@ def main():
         sys.exit("Use an HTTP(S) origin without a path or credentials.")
 
     opener = build_opener(NoRedirect())
+    opener.addheaders = [("User-Agent", "dash14-remote14-smoke/1.0")]
     checks = [
         ("POST", "/api/v1/control/pair", 400, "invalid_request"),
         ("POST", "/api/v1/control/redeem", 401, "invalid_credentials"),
