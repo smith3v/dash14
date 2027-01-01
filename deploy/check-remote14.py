@@ -63,7 +63,7 @@ def main():
                 and response.headers.get_content_type() == "application/json"
                 and payload == {"error": code}
                 and "no-store" in policies
-                and cache_status not in {"HIT", "STALE", "UPDATING", "REVALIDATED"}
+                and cache_status in {"", "BYPASS", "DYNAMIC"}
             )
             print(f"{method} {path}: HTTP {response.code} {'OK' if ok else 'FAIL'}")
             failed |= not ok
