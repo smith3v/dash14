@@ -47,13 +47,14 @@ After rotating the tunnel token, run `docker compose up -d --no-deps cloudflared
 
 Use an image built from a release that includes Remote14 control. Updating
 the Cloudflare connector alone cannot add the API to an older app image.
-Run the same credential-free checks against the app listener and the test
-or production hostname after each rollout.
+Compare the app listener and the public hostname after rollout. Send these
+requests without credentials and check for JSON and `Cache-Control: no-store`.
 
-```bash
-python3 deploy/check-remote14.py http://127.0.0.1:8080
-python3 deploy/check-remote14.py https://overlay.heren11.nl
-```
+| Request | Expected response |
+| --- | --- |
+| `POST /api/v1/control/pair` with `{}` | `400 invalid_request` |
+| `POST /api/v1/control/redeem` with `{}` | `401 invalid_credentials` |
+| `GET /api/v1/control/game` | `401 invalid_credentials` |
 
 If only the HTTPS checks fail, confirm that the published hostname reaches
 the same app listener and preserves the request method, body and
