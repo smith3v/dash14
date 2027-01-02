@@ -382,3 +382,52 @@ func TestRemoteDecidingSet(t *testing.T) {
 	send(rev+3, 5, "start_next_set", "", 422)
 	send(rev+3, 5, "finish_match", "", 200)
 }
+
+func TestRemotePointRacingTakeover(t *testing.T) {
+	f := newRemote(t)
+	f.createAdminUser(t, 12, "other")
+	session := f.claim(t, "match")
+	path := f.path + "events"
+	f.call(t, path, eventBody(session, 0, "start_match", ""), http.StatusOK)
+	point := eventBody(session, 1, "point_added", "home")
+
+	// Either the point commits before takeover or the new owner blocks it.
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var first *httptest.ResponseRecorder
+	wg.Go(func() {
+		<-start
+		first = f.request(f.token, path, point)
+	})
+	wg.Go(func() {
+		<-start
+		f.r.handleTakeover(t.Context(), nil, makeTextUpdate(12, 12, "/takeover"))
+	})
+	close(start)
+	wg.Wait()
+
+	wantPoints := 0
+	switch first.Code {
+	case http.StatusOK:
+		wantPoints = 1
+	case http.StatusForbidden:
+	default:
+		t.Fatalf("unexpected point response: %d", first.Code)
+	}
+	retry := f.request(f.token, path, point)
+	if retry.Code != first.Code || retry.Body.String() != first.Body.String() {
+		t.Fatalf("retry changed the result: %d -> %d", first.Code, retry.Code)
+	}
+	m, err := f.games.GetCurrentGame()
+	if err != nil || m == nil || m.CurrentAdminUserID != 12 || m.RemoteDeviceID != 0 || m.Revision != uint64(1+wantPoints) {
+		t.Fatalf("unexpected ownership or revision after takeover: %v", err)
+	}
+	set, err := f.games.GetActiveSet(m.ID)
+	if err != nil || set.HomeScore != wantPoints || set.GuestScore != 0 {
+		t.Fatalf("unexpected score after retry: %+v, %v", set, err)
+	}
+	events, err := f.games.ListEventsByGameID(m.ID)
+	if err != nil || len(events) != 2+wantPoints || f.changes.Load() != int32(1+wantPoints) {
+		t.Fatalf("history=%d changes=%d: %v", len(events), f.changes.Load(), err)
+	}
+}
