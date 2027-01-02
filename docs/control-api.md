@@ -3,6 +3,7 @@
 Use `/api/v1/control` on the Dash14 HTTPS origin. Send JSON objects up to
 4096 bytes with `Authorization: Bearer TOKEN`. Obtain the token by
 [pairing a device](remote14.md#pair-a-device). Plan matches in Telegram.
+See the [OpenAPI specification](../openapi.yaml) for request and response schemas.
 
 ## Match flow
 

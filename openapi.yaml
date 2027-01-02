@@ -1,16 +1,21 @@
 openapi: 3.0.3
 info:
-  title: Dash14 Game Log API
+  title: Dash14 Game Log and Control API
   version: '1'
   description: |
-    Read-only match history for analytics and integrations. The API is off
+    The public game log provides read-only match history. It is off
     by default. Enable it with `http.public_game_log: true`. When enabled,
     anyone who can reach the HTTP server can read it without credentials.
     Planned matches are never included. The live overlay route
     `/api/v1/game` is not part of this API.
+
+    Control endpoints are independent of the public log setting. Use HTTPS
+    outside localhost. Pair in a private admin chat, then use the device
+    bearer token. Send one JSON object per POST (maximum 4096 bytes).
+    All control responses carry `Cache-Control: no-store`.
 servers:
   - url: http://127.0.0.1:8081
-    description: Default local listener; replace with your Dash14 origin.
+    description: Default local listener. Replace with your Dash14 origin.
 paths:
   /api/v1/games:
     get:
@@ -93,8 +98,406 @@ paths:
               example: {error: game not found}
         '500':
           $ref: '#/components/responses/ReadFailed'
+  /api/v1/control/pair:
+    post:
+      tags: [Control]
+      operationId: beginPairing
+      summary: Request a pairing code
+      description: |
+        Display the code as a string, preserving leading zeros. Keep the
+        secret on the device. Codes expire in five minutes or on restart.
+        For digits, send `/pair CODE` to the bot. For legacy hexadecimal
+        codes, send `/pair CODE NAME`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Pairing'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '429':
+          $ref: '#/components/responses/PairingLimited'
+  /api/v1/control/redeem:
+    post:
+      tags: [Control]
+      operationId: redeemPairing
+      summary: Exchange approved pairing credentials for a token
+      description: |
+        Send the code and secret from the same pairing request. Wait for
+        Telegram approval on 409. Successful redemption consumes the code.
+        If the token is lost, revoke the device and pair again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Pairing'
+      responses:
+        '200':
+          $ref: '#/components/responses/DeviceCredential'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '409':
+          $ref: '#/components/responses/ApprovalPending'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/device:
+    get:
+      tags: [Control]
+      operationId: getDevice
+      summary: Identify the authenticated device
+      description: |
+        Use the returned ID with the private Telegram command `/unpair ID`.
+      security:
+        - DeviceToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/DeviceIdentity'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/unpair:
+    post:
+      tags: [Control]
+      operationId: unpairDevice
+      summary: Revoke this device and release its claim
+      description: |
+        Send an empty JSON object. Revocation persists even if notification fails.
+      security:
+        - DeviceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnpairRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Unpaired'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/game:
+    get:
+      tags: [Control]
+      operationId: getControlGame
+      summary: Preview the paired admin’s current game
+      description: |
+        Returns {"game":null} if this admin has no current game.
+        Reading a game never acquires control.
+      security:
+        - DeviceToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/GamePreview'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/games/{id}/claim:
+    post:
+      tags: [Control]
+      operationId: claimGame
+      summary: Acquire exclusive control
+      description: |
+        Only the paired game owner may claim a planned or active game.
+        Persist claim_id before sending. Retrying the same active claim
+        returns its session and latest state. Use a fresh ID after release.
+        Telegram scoring is disabled while the claim is active.
+      security:
+        - DeviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/ControlGameID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ControlState'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/ControlForbidden'
+        '409':
+          $ref: '#/components/responses/ControlConflict'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/games/{id}/heartbeat:
+    post:
+      tags: [Control]
+      operationId: heartbeatGame
+      summary: Refresh device presence
+      description: |
+        Send every 15 seconds. After 45 seconds without contact the
+        score may be stale. Silence never releases control. Heartbeats
+        do not advance the revision or acknowledge pending events.
+      security:
+        - DeviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/ControlGameID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ControlState'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/ControlForbidden'
+        '409':
+          $ref: '#/components/responses/ControlConflict'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/games/{id}/release:
+    post:
+      tags: [Control]
+      operationId: releaseGame
+      summary: Return control to Telegram
+      description: |
+        Closes the current session and preserves the device pairing.
+      security:
+        - DeviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/ControlGameID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ControlState'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/ControlForbidden'
+        '409':
+          $ref: '#/components/responses/ControlConflict'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
+  /api/v1/control/games/{id}/events:
+    post:
+      tags: [Control]
+      operationId: submitControlEvent
+      summary: Apply one action or recover its receipt
+      description: |
+        Send one event at a time using the confirmed revision and set.
+        Only offer actions listed in game.allowed_actions. Wait for the
+        receipt before enabling another input. On timeout or 503, retry
+        the same request unchanged.
+
+        State, history, revision and receipt commit atomically. Each new
+        event advances the revision once. After authentication the server
+        checks receipts by device, game, session and event ID before
+        checking ownership, session or revision. Reusing the key with a
+        different payload returns 409. Identical retries return the stored
+        receipt without repeating effects, even after restart, takeover
+        or match completion. Receipts are retained indefinitely.
+
+        A replayed snapshot may be historical. Check GET /api/v1/control/game
+        before resuming after recovery. Never move a pending event to a
+        different session.
+      security:
+        - DeviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/ControlGameID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlEvent'
+            example:
+              session_id: 16733906-bc4c-44cb-b92f-e69e3063f05b
+              event_id: point-151
+              expected_revision: 150
+              set_number: 2
+              type: point_added
+              team: home
+              source: score14
+              occurred_at: '2026-12-26T14:32:18Z'
+      responses:
+        '200':
+          $ref: '#/components/responses/EventReceipt'
+        '400':
+          $ref: '#/components/responses/InvalidControlRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/ControlForbidden'
+        '409':
+          $ref: '#/components/responses/ControlConflict'
+        '422':
+          $ref: '#/components/responses/IllegalAction'
+        '503':
+          $ref: '#/components/responses/ControlRetry'
 components:
+  securitySchemes:
+    DeviceToken:
+      type: http
+      scheme: bearer
+      description: Device token returned by POST /api/v1/control/redeem.
+  parameters:
+    ControlGameID:
+      name: id
+      in: path
+      required: true
+      description: Game ID from the control preview.
+      schema:
+        $ref: '#/components/schemas/GameID'
   responses:
+    Pairing:
+      description: Temporary pairing credentials.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Pairing'
+    DeviceCredential:
+      description: Store this token securely. It is issued once.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DeviceCredential'
+    DeviceIdentity:
+      description: ID of the authenticated device.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DeviceIdentity'
+    Unpaired:
+      description: Device revoked and notification status.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Unpaired'
+    GamePreview:
+      description: Current game or null.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/GamePreview'
+    ControlState:
+      description: Latest confirmed game snapshot.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ControlState'
+    EventReceipt:
+      description: Original committed result for this event.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EventReceipt'
+          example:
+            event_id: point-151
+            revision: 151
+            game:
+              id: 7
+              revision: 151
+              phase: set_in_progress
+              controller: remote14
+              connected: true
+              session_id: 16733906-bc4c-44cb-b92f-e69e3063f05b
+              home: Falcons
+              guest: Comets
+              home_side: left
+              home_sets: 1
+              guest_sets: 0
+              set_number: 2
+              home_score: 26
+              guest_score: 24
+              side_switched_in_set5: false
+              allowed_actions: [switch_sides, finish_set, point_removed]
+              can_remove_home: true
+              can_remove_guest: false
+    InvalidControlRequest:
+      description: Check the game ID, request size, JSON fields and formats.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: invalid_request
+    InvalidCredentials:
+      description: Invalid or expired pairing credentials, invalid device token or lost admin access.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: invalid_credentials
+    ControlForbidden:
+      description: The paired admin does not own this game. Stop sending commands.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: forbidden
+    ControlConflict:
+      description: Game, claim, session, revision or set mismatch, or an ID reused with different data. Pause and read the current game before reconciling pending input.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: control_conflict
+    IllegalAction:
+      description: Action or team unavailable in this state. Refresh the game and check allowed_actions.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: illegal_action
+    PairingLimited:
+      description: Pairing limit reached (20 requests per minute per instance). Wait before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: rate_limited
+    ControlRetry:
+      description: Temporary failure. Retry an event with the original ID and unchanged payload.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: retry
+    ApprovalPending:
+      description: Pending Telegram approval. Retry redemption before the code expires.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: control_conflict
     GameLog:
       description: The match log, including each set's event history.
       content:
@@ -278,3 +681,252 @@ components:
       properties:
         error:
           type: string
+    PairRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,32}$'
+          example: court1
+        code_format:
+          type: string
+          enum: [digits]
+          description: Request five digits. Omit for a legacy hexadecimal code.
+    PairCode:
+      type: string
+      pattern: '^([0-9]{5}|[0-9a-f]{10})$'
+      example: '01234'
+    Pairing:
+      type: object
+      additionalProperties: false
+      required: [code, secret]
+      properties:
+        code:
+          $ref: '#/components/schemas/PairCode'
+        secret:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    DeviceCredential:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    DeviceIdentity:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+    UnpairRequest:
+      type: object
+      additionalProperties: false
+      example: {}
+    Unpaired:
+      type: object
+      required: [unpaired, notified]
+      properties:
+        unpaired:
+          type: boolean
+          enum: [true]
+        notified:
+          type: boolean
+          description: Whether Telegram accepted the notification to the owner.
+    ControlRequestID:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,80}$'
+      description: Client-generated identifier persisted before the first attempt.
+    SessionID:
+      type: string
+      format: uuid
+      description: Session returned by the active claim.
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [claim_id]
+      properties:
+        claim_id:
+          $ref: '#/components/schemas/ControlRequestID'
+    HeartbeatRequest:
+      type: object
+      additionalProperties: false
+      required: [session_id]
+      properties:
+        session_id:
+          $ref: '#/components/schemas/SessionID'
+        battery:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Battery percentage. Omit if unknown.
+    ReleaseRequest:
+      type: object
+      additionalProperties: false
+      required: [session_id]
+      properties:
+        session_id:
+          $ref: '#/components/schemas/SessionID'
+    ControlRevision:
+      type: integer
+      minimum: 0
+      description: Match revision. Use the last confirmed value as expected_revision.
+    ControlSetNumber:
+      type: integer
+      minimum: 1
+      maximum: 5
+      description: Current snapshot number, including before start_match and before advancing to the next set.
+    ControlAction:
+      type: string
+      enum: [start_match, point_added, point_removed, switch_sides, finish_set, start_next_set, finish_match]
+      description: |
+        start_match opens set 1 at 0–0 and records game_start followed by
+        set_start in one revision. At a winning score, point additions stop.
+        Confirm finish_set explicitly. Sets 1–4 require at least 25 points
+        and a two-point lead. Set 5 requires 15 with the same margin.
+        start_next_set swaps sides and opens sets 2–4, or set 5 at 2–2.
+        Finish the match explicitly after four sets unless tied, or after
+        set 5. switch_sides changes court display without changing teams.
+    ControlEvent:
+      type: object
+      additionalProperties: false
+      required: [session_id, event_id, expected_revision, set_number, type, source]
+      properties:
+        session_id:
+          $ref: '#/components/schemas/SessionID'
+        event_id:
+          $ref: '#/components/schemas/ControlRequestID'
+        expected_revision:
+          $ref: '#/components/schemas/ControlRevision'
+        set_number:
+          $ref: '#/components/schemas/ControlSetNumber'
+        type:
+          $ref: '#/components/schemas/ControlAction'
+        team:
+          type: string
+          enum: [home, guest, '']
+        source:
+          type: string
+          enum: [remote14, score14]
+        occurred_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional RFC 3339 capture time. The server orders events by commit, not device time.
+      description: Point events require a logical team regardless of display side. Omit team for all other actions.
+      oneOf:
+        - required: [team]
+          properties:
+            type:
+              enum: [point_added, point_removed]
+            team:
+              $ref: '#/components/schemas/TeamRole'
+        - properties:
+            team:
+              enum: ['']
+            type:
+              enum: [start_match, switch_sides, finish_set, start_next_set, finish_match]
+    GamePreview:
+      type: object
+      required: [game]
+      properties:
+        game:
+          oneOf:
+            - $ref: '#/components/schemas/ControlGame'
+            - type: object
+              nullable: true
+              enum: [null]
+    ControlState:
+      type: object
+      required: [game]
+      properties:
+        game:
+          $ref: '#/components/schemas/ControlGame'
+    EventReceipt:
+      type: object
+      required: [event_id, revision, game]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/ControlRequestID'
+        revision:
+          $ref: '#/components/schemas/ControlRevision'
+        game:
+          $ref: '#/components/schemas/ControlGame'
+    ControlGame:
+      type: object
+      description: |
+        The controller alone receives session_id and per-team correction
+        flags. Other devices receive an empty allowed_actions array.
+        connected is present while a device holds control. Closing the
+        match clears the session and sets controller to none.
+      required:
+        - id
+        - revision
+        - phase
+        - controller
+        - home
+        - guest
+        - home_side
+        - home_sets
+        - guest_sets
+        - set_number
+        - home_score
+        - guest_score
+        - side_switched_in_set5
+        - allowed_actions
+      properties:
+        id:
+          $ref: '#/components/schemas/GameID'
+        revision:
+          $ref: '#/components/schemas/ControlRevision'
+        phase:
+          type: string
+          enum: [planned, set_in_progress, between_sets, finished]
+        controller:
+          type: string
+          enum: [telegram, remote14, none]
+        connected:
+          type: boolean
+          description: Last device contact was less than 45 seconds ago.
+        session_id:
+          $ref: '#/components/schemas/SessionID'
+        home:
+          type: string
+        guest:
+          type: string
+        home_side:
+          $ref: '#/components/schemas/OverlaySide'
+        home_sets:
+          type: integer
+          minimum: 0
+        guest_sets:
+          type: integer
+          minimum: 0
+        set_number:
+          $ref: '#/components/schemas/ControlSetNumber'
+        home_score:
+          type: integer
+          minimum: 0
+          description: Home points in the active set, zero outside a set.
+        guest_score:
+          type: integer
+          minimum: 0
+          description: Guest points in the active set, zero outside a set.
+        side_switched_in_set5:
+          type: boolean
+          description: The automatic switch at eight points in set 5 has occurred.
+        allowed_actions:
+          type: array
+          description: Next legal event types for this device. Replace controls from each confirmed snapshot.
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ControlAction'
+        can_remove_home:
+          type: boolean
+          description: Enable home −1 only when point_removed is available and this flag is true.
+        can_remove_guest:
+          type: boolean
+          description: Enable guest −1 only when point_removed is available and this flag is true.
