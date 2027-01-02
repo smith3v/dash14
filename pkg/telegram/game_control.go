@@ -148,6 +148,9 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 		if txGame == nil || !isControlMessage(txGame, chatID, messageID) {
 			return errStaleGameControl
 		}
+		if txGame.RemoteDeviceID != 0 {
+			return errStaleGameControl
+		}
 		if txGame.CurrentAdminUserID != userID {
 			return errScoringOwner
 		}
@@ -159,15 +162,7 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 			return errStaleGameControl
 		}
 
-		switch {
-		case isLifecycleAction(data):
-			_, err = saveLifecycleAction(repo, txGame, txSet, data)
-		case data == switchSides || isScoringAction(data) &&
-			txGame.EffectivePhase(txSet != nil) == storage.GamePhaseSetInProgress:
-			err = saveScoringAction(repo, txGame, txSet, data)
-		default:
-			return errUnhandledGameCallback
-		}
+		_, err = repo.ApplyAction(txGame, txSet, commands[data])
 		if err != nil {
 			return err
 		}
@@ -200,7 +195,7 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 		answer("This control message is stale. Run /game.")
 	case errors.Is(err, errScoringOwner), errors.Is(err, storage.ErrAdminUnauthorized):
 		answer("Only the current game admin can use these controls.")
-	case errors.Is(err, errSetAwaitingConfirmation), errors.Is(err, errLifecycleActionUnavailable), errors.Is(err, errUnhandledGameCallback):
+	case errors.Is(err, game2.ErrIllegalAction):
 		answer("That action is unavailable. Check the score and current set.")
 	case err != nil:
 		r.logger.ErrorContext(ctx, "handleGameCallback: transactional write failed",
@@ -218,8 +213,6 @@ func (r *Router) handleGameCallback(ctx context.Context, _ *bot.Bot, update *mod
 		ack.Wait()
 	}
 }
-
-var errUnhandledGameCallback = errors.New("telegram: unhandled game callback")
 
 type controlView struct {
 	Text     string
@@ -249,7 +242,7 @@ func buildGameControlMessage(game *storage.Game, homeName, guestName string, act
 	if activeSet != nil {
 		homeScore = activeSet.HomeScore
 		guestScore = activeSet.GuestScore
-		finishable = game2.IsSetFinishable(currentSetScore(game, activeSet))
+		finishable = game.ControlState(activeSet).Next() == game2.FinishSet
 	}
 
 	text := fmt.Sprintf(
@@ -266,11 +259,13 @@ func buildGameControlMessage(game *storage.Game, homeName, guestName string, act
 	rows := make([][]models.InlineKeyboardButton, 0, 5)
 	canAdjustScore := phase == storage.GamePhaseSetInProgress && activeSet != nil
 	if canAdjustScore {
-		homeButtons := []models.InlineKeyboardButton{
-			{Text: fmt.Sprintf("%s -1", homeName), CallbackData: gameCallbackData(scoreHomeDown, game, activeSet)},
+		var homeButtons, guestButtons []models.InlineKeyboardButton
+		rules := game.ControlState(activeSet)
+		if rules.Allows(game2.RemoveHome) {
+			homeButtons = append(homeButtons, models.InlineKeyboardButton{Text: homeName + " -1", CallbackData: gameCallbackData(scoreHomeDown, game, activeSet)})
 		}
-		guestButtons := []models.InlineKeyboardButton{
-			{Text: fmt.Sprintf("%s -1", guestName), CallbackData: gameCallbackData(scoreGuestDown, game, activeSet)},
+		if rules.Allows(game2.RemoveGuest) {
+			guestButtons = append(guestButtons, models.InlineKeyboardButton{Text: guestName + " -1", CallbackData: gameCallbackData(scoreGuestDown, game, activeSet)})
 		}
 		if !finishable {
 			homeButtons = append(homeButtons, models.InlineKeyboardButton{
@@ -280,7 +275,11 @@ func buildGameControlMessage(game *storage.Game, homeName, guestName string, act
 				Text: fmt.Sprintf("%s +1", guestName), CallbackData: gameCallbackData(scoreGuestUp, game, activeSet),
 			})
 		}
-		rows = append(rows, homeButtons, guestButtons)
+		for _, buttons := range [][]models.InlineKeyboardButton{homeButtons, guestButtons} {
+			if len(buttons) > 0 {
+				rows = append(rows, buttons)
+			}
+		}
 	}
 	if action := nextLifecycleAction(game, activeSet); action != "" {
 		rows = append(rows, []models.InlineKeyboardButton{
@@ -319,31 +318,6 @@ func (r *Router) loadControlContext() (*storage.Game, *storage.Team, *storage.Te
 		return nil, nil, nil, nil, err
 	}
 	return game, home, guest, activeSet, nil
-}
-
-func toGameState(g *storage.Game, phase storage.GamePhase) game2.GameState {
-	return game2.GameState{
-		HomeTeamID:         g.HomeTeamID,
-		GuestTeamID:        g.GuestTeamID,
-		HomeSide:           g.HomeTeamSide,
-		GuestSide:          g.GuestTeamSide,
-		HomeSetsWon:        g.HomeSetsWon,
-		GuestSetsWon:       g.GuestSetsWon,
-		CurrentSetNumber:   g.CurrentSetNumber,
-		Status:             string(g.Status),
-		Phase:              string(phase),
-		SideSwitchedInSet5: g.SideSwitchedInSet5,
-	}
-}
-
-func applyGameState(dst *storage.Game, src game2.GameState) {
-	dst.HomeTeamSide = src.HomeSide
-	dst.GuestTeamSide = src.GuestSide
-	dst.HomeSetsWon = src.HomeSetsWon
-	dst.GuestSetsWon = src.GuestSetsWon
-	dst.CurrentSetNumber = src.CurrentSetNumber
-	dst.Status = storage.GameStatus(src.Status)
-	dst.SideSwitchedInSet5 = src.SideSwitchedInSet5
 }
 
 func formatMatchup(homeName, guestName string) string {

@@ -363,7 +363,12 @@ func TestScoringControlsStopAddingAtWinningScore(t *testing.T) {
 			requireNoCallback(t, buttons, scoreHomeUp)
 			requireNoCallback(t, buttons, scoreGuestUp)
 			requireHasCallback(t, buttons, scoreHomeDown)
-			requireHasCallback(t, buttons, scoreGuestDown)
+			requireNoCallback(t, buttons, scoreGuestDown)
+			if winning.CanRemoveGuest || !winning.CanRemoveHome {
+				t.Fatal("illegal correction at deuce")
+			}
+			cmd.RequestID, cmd.Action = uuid.New(), scoreGuestDown
+			scoringRequest(t, mux, auth, &cmd, http.StatusConflict)
 			requireHasCallback(t, buttons, "game:set:finish")
 
 			cmd.RequestID, cmd.Action = uuid.New(), scoreHomeDown

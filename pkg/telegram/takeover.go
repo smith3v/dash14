@@ -32,6 +32,7 @@ func (r *Router) handleTakeover(ctx context.Context, _ *bot.Bot, update *models.
 	}
 
 	var previousAdminID int64
+	r.gameActionMu.Lock()
 	err = r.games.WithinTx(func(repo *storage.GameRepository) error {
 		if err := repo.RequireAdminVersion(userID, admin.AdminVersion); err != nil {
 			return err
@@ -44,8 +45,13 @@ func (r *Router) handleTakeover(ctx context.Context, _ *bot.Bot, update *models.
 			return errNoCurrentGame
 		}
 		previousAdminID = game.CurrentAdminUserID
-		return repo.SetGameControl(game, userID, 0, 0)
+		game.RemoteControl = storage.RemoteControl{}
+		game.CurrentAdminUserID = userID
+		game.ControlChatID = 0
+		game.ControlMessageID = 0
+		return repo.SaveGame(game)
 	})
+	r.gameActionMu.Unlock()
 	if errors.Is(err, errNoCurrentGame) {
 		_, _ = r.client.SendMessage(ctx, &bot.SendMessageParams{
 			ChatID: chatID,

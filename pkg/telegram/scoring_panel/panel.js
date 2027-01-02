@@ -51,15 +51,15 @@ function canSubmit() {
 function updateButtons() {
   const enabled = canSubmit();
   const scoring = enabled && state.setId > 0;
-  for (const [control, team] of [[home, state?.home], [guest, state?.guest]]) {
+  for (const [control, canRemove] of [[home, state?.canRemoveHome], [guest, state?.canRemoveGuest]]) {
     control.add.disabled = !scoring || state.setFinishable;
-    control.subtract.disabled = !scoring || team.score === 0;
+    control.subtract.disabled = !scoring || !canRemove;
     if (state?.setId) control.increment.hidden = !connected || state.setFinishable;
     control.subtract.hidden = !connected || !state?.setId;
   }
-  switchSides.disabled = !scoring;
-  options.hidden = !connected || !state?.setId;
-  if (!scoring && submittingButton !== switchSides) options.open = false;
+  switchSides.disabled = !enabled || !(state.setId || state.sideRevision);
+  options.hidden = !connected || !(state?.setId || state?.sideRevision);
+  if (options.hidden && submittingButton !== switchSides) options.open = false;
   transition.hidden = !state?.transition || (!enabled && submittingButton !== transition);
   transition.disabled = !enabled;
   transition.textContent = state?.transition?.label || "";
@@ -189,14 +189,14 @@ async function submit(button) {
 function act(button, action, revision) {
   if (!canSubmit() || (!revision && !state.setId)) return;
   actionRejected = false;
-  pending = {action, revision, gameId: state.gameId, setId: state.setId, requestId: crypto.randomUUID()};
+  pending = {action, revision, controlEpoch: state.controlEpoch, gameId: state.gameId, setId: state.setId, requestId: crypto.randomUUID()};
   void submit(button);
 }
 
 transition.addEventListener("click", () => {
   if (state?.transition) act(transition, state.transition.action, state.transition.revision);
 });
-switchSides.addEventListener("click", () => act(switchSides, "game:reverse"));
+switchSides.addEventListener("click", () => act(switchSides, "game:reverse", state?.sideRevision));
 retry.addEventListener("click", () => submit(retry));
 
 if (initData) {

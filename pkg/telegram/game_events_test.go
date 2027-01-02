@@ -19,25 +19,25 @@ func TestGameActionsAppendEventLog(t *testing.T) {
 	match := createCurrentPlannedGame(t, store, 610)
 	repo := store.games
 
-	set, err := saveLifecycleAction(repo, match, nil, startMatch)
+	set, err := repo.ApplyAction(match, nil, commands[startMatch])
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	for _, action := range []string{scoreHomeUp, scoreGuestUp, scoreHomeUp, scoreHomeDown, switchSides} {
-		if err := saveScoringAction(repo, match, set, action); err != nil {
+		if _, err := repo.ApplyAction(match, set, commands[action]); err != nil {
 			t.Fatalf("%s: %v", action, err)
 		}
 	}
 	// A correction at zero changes nothing and must not be logged.
 	set.HomeScore, set.GuestScore = 0, 1
-	if err := saveScoringAction(repo, match, set, scoreHomeDown); err != nil {
-		t.Fatal(err)
+	if _, err := repo.ApplyAction(match, set, commands[scoreHomeDown]); err == nil {
+		t.Fatal("accepted a correction below zero")
 	}
 	set.HomeScore, set.GuestScore = 24, 23
-	if err := saveScoringAction(repo, match, set, scoreHomeUp); err != nil {
+	if _, err := repo.ApplyAction(match, set, commands[scoreHomeUp]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := saveLifecycleAction(repo, match, set, finishSet); err != nil {
+	if _, err := repo.ApplyAction(match, set, commands[finishSet]); err != nil {
 		t.Fatalf("finish set: %v", err)
 	}
 
@@ -85,6 +85,7 @@ func TestSet5SideSwitchIsLogged(t *testing.T) {
 	match := createCurrentPlannedGame(t, store, 611)
 	match.Status = storage.GameStatusInProgress
 	match.CurrentSetNumber = 5
+	match.HomeSetsWon, match.GuestSetsWon = 2, 2
 	if err := store.games.SaveGame(match); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestSet5SideSwitchIsLogged(t *testing.T) {
 	if err := store.games.CreateSet(set); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveScoringAction(store.games, match, set, scoreHomeUp); err != nil {
+	if _, err := store.games.ApplyAction(match, set, commands[scoreHomeUp]); err != nil {
 		t.Fatal(err)
 	}
 	events, err := store.games.ListEventsByGameID(match.ID)

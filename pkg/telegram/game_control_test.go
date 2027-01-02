@@ -211,7 +211,7 @@ func TestGameControlBetweenSetsShowsStartNextSet(t *testing.T) {
 		Status:           storage.GameStatusInProgress,
 		CurrentSetNumber: 2,
 		HomeSetsWon:      1,
-		GuestSetsWon:     0,
+		GuestSetsWon:     1,
 	}
 
 	view := buildGameControlMessage(game, "Home", "Guest", nil)
@@ -1088,7 +1088,7 @@ func TestScoreButtonUpdatesWhileCallbackAnswerIsDelayed(t *testing.T) {
 	const owner = 619
 	store.createAdminUser(t, owner, "operator")
 	match := createCurrentPlannedGame(t, store, owner)
-	if _, err := saveLifecycleAction(store.games, match, nil, startMatch); err != nil {
+	if _, err := store.games.ApplyAction(match, nil, commands[startMatch]); err != nil {
 		t.Fatal(err)
 	}
 	fb := &slowCallbackAnswerBot{editedControl: make(chan struct{}), releaseAnswer: make(chan struct{})}
