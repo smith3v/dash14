@@ -51,30 +51,20 @@ func buildResult(s SetScore) ScoreResult {
 	}
 }
 
-// isFinishable reports whether the current score qualifies an admin to confirm
-// the set as finished.
-//
-// Sets 1–4: first to 25, win by ≥ 2.
-// Set 5:    first to 15, win by ≥ 2 (side-switch logic is handled separately
-//
-//	in Task 12 and does not affect finishability).
-func isFinishable(s SetScore) bool {
-	threshold := 25
+func (s SetScore) target() int {
 	if s.SetNumber == 5 {
-		threshold = 15
+		return 15
 	}
+	return 25
+}
 
-	home, guest := s.HomeScore, s.GuestScore
-	diff := home - guest
-	if diff < 0 {
-		diff = -diff
-	}
+// Beyond deuce, a set stops at exactly two points of separation.
+// A correction must not create an unreachable result such as 26–23.
+func (s SetScore) canRemove(own, other int) bool {
+	return own > 0 && (other <= s.target() || other-own < 2)
+}
 
-	if diff < 2 {
-		return false
-	}
-	if home >= threshold || guest >= threshold {
-		return true
-	}
-	return false
+func isFinishable(s SetScore) bool {
+	lead, trail := max(s.HomeScore, s.GuestScore), min(s.HomeScore, s.GuestScore)
+	return lead >= s.target() && lead-trail >= 2
 }

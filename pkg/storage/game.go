@@ -23,7 +23,8 @@ const (
 	GamePhasePlanned GamePhase = "planned"
 	// GamePhaseSetInProgress indicates an active unfinished set exists and score
 	// controls should be available.
-	GamePhaseSetInProgress GamePhase = "set_in_progress"
+	GamePhaseSetInProgress  GamePhase = "set_in_progress"
+	GamePhaseBeforeFirstSet GamePhase = "before_first_set"
 	// GamePhaseBetweenSets indicates the game is waiting between sets and no
 	// active unfinished set exists.
 	GamePhaseBetweenSets GamePhase = "between_sets"
@@ -98,6 +99,9 @@ type Game struct {
 // EffectivePhase derives the operator-visible phase from authoritative facts:
 // the coarse game status plus whether an unfinished set currently exists.
 func (g Game) EffectivePhase(hasActiveSet bool) GamePhase {
+	if g.Status == GameStatusInProgress && !hasActiveSet && g.CurrentSetNumber == 1 && g.HomeSetsWon+g.GuestSetsWon == 0 {
+		return GamePhaseBeforeFirstSet
+	}
 	return DeriveGamePhase(g.Status, hasActiveSet)
 }
 

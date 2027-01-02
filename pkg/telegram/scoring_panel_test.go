@@ -363,7 +363,12 @@ func TestScoringControlsStopAddingAtWinningScore(t *testing.T) {
 			requireNoCallback(t, buttons, scoreHomeUp)
 			requireNoCallback(t, buttons, scoreGuestUp)
 			requireHasCallback(t, buttons, scoreHomeDown)
-			requireHasCallback(t, buttons, scoreGuestDown)
+			requireNoCallback(t, buttons, scoreGuestDown)
+			if winning.CanRemoveGuest || !winning.CanRemoveHome {
+				t.Fatal("illegal correction at deuce")
+			}
+			cmd.RequestID, cmd.Action = uuid.New(), scoreGuestDown
+			scoringRequest(t, mux, auth, &cmd, http.StatusConflict)
 			requireHasCallback(t, buttons, "game:set:finish")
 
 			cmd.RequestID, cmd.Action = uuid.New(), scoreHomeDown
@@ -433,6 +438,8 @@ func TestScoringPanelPlaysMatchThroughTakeoverAndFinish(t *testing.T) {
 
 	start := command(boundState(auth, http.StatusOK), startMatch)
 	state := scoringRequest(t, mux, auth, &start, http.StatusOK)
+	first := command(state, startSet)
+	state = scoringRequest(t, mux, auth, &first, http.StatusOK)
 	if state.SetID == 0 || state.SetNumber != 1 || state.Transition.Action != "" {
 		t.Fatalf("expected a playable first set: %+v", state)
 	}
@@ -573,7 +580,10 @@ func TestScoringPanelWritesWhileTelegramControlEditIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	update := makeCurrentGameCallbackUpdate(t, store.games, owner, owner, control.ControlMessageID, "start", startMatch)
+	if _, err := store.games.ApplyAction(control, nil, commands[startMatch]); err != nil {
+		t.Fatal(err)
+	}
+	update := makeCurrentGameCallbackUpdate(t, store.games, owner, owner, control.ControlMessageID, "start", startSet)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

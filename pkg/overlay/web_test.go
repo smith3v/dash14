@@ -62,6 +62,10 @@ func TestWebPublishesMatchingPagesAndGameState(t *testing.T) {
 	}
 	planned := publish()
 	match.Game.Status = storage.GameStatusInProgress
+	ready := publish()
+	if ready.Game.Phase != storage.GamePhaseBeforeFirstSet || ready.MainRevision == planned.MainRevision {
+		t.Fatal("missing first set preparation")
+	}
 	match.Sets = []storage.GameSet{{ID: 1, SetNumber: 1}}
 	live := publish()
 	if planned.MainRevision == idle.MainRevision || live.MainRevision == planned.MainRevision ||
@@ -82,6 +86,7 @@ func TestWebPublishesMatchingPagesAndGameState(t *testing.T) {
 	}
 
 	match.Sets[0].IsFinished = true
+	match.Game.HomeSetsWon = 1
 	between := publish()
 	match.Game.Status = storage.GameStatusFinished
 	finished := publish()

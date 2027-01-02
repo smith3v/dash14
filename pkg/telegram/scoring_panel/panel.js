@@ -51,15 +51,15 @@ function canSubmit() {
 function updateButtons() {
   const enabled = canSubmit();
   const scoring = enabled && state.setId > 0;
-  for (const [control, team] of [[home, state?.home], [guest, state?.guest]]) {
+  for (const [control, canRemove] of [[home, state?.canRemoveHome], [guest, state?.canRemoveGuest]]) {
     control.add.disabled = !scoring || state.setFinishable;
-    control.subtract.disabled = !scoring || team.score === 0;
+    control.subtract.disabled = !scoring || !canRemove;
     if (state?.setId) control.increment.hidden = !connected || state.setFinishable;
     control.subtract.hidden = !connected || !state?.setId;
   }
-  switchSides.disabled = !scoring;
-  options.hidden = !connected || !state?.setId;
-  if (!scoring && submittingButton !== switchSides) options.open = false;
+  switchSides.disabled = !enabled || !(state.setId || state.sideRevision);
+  options.hidden = !connected || !(state?.setId || state?.sideRevision);
+  if (options.hidden && submittingButton !== switchSides) options.open = false;
   transition.hidden = !state?.transition || (!enabled && submittingButton !== transition);
   transition.disabled = !enabled;
   transition.textContent = state?.transition?.label || "";
@@ -72,7 +72,7 @@ function render(nextState) {
   gameId = state.gameId;
   connected = true;
   const active = state.setId > 0;
-  const headings = {planned: "Before the match", between_sets: "Between sets", finished: "Match finished"};
+  const headings = {planned: "Before the match", before_first_set: "Before set 1", between_sets: "Between sets", finished: "Match finished"};
   setLabel.textContent = headings[state.phase] || "Set " + state.setNumber;
   for (const [control, team] of [[home, state.home], [guest, state.guest]]) {
     control.name.textContent = team.name;
@@ -196,7 +196,7 @@ function act(button, action, revision) {
 transition.addEventListener("click", () => {
   if (state?.transition) act(transition, state.transition.action, state.transition.revision);
 });
-switchSides.addEventListener("click", () => act(switchSides, "game:reverse"));
+switchSides.addEventListener("click", () => act(switchSides, "game:reverse", state?.sideRevision));
 retry.addEventListener("click", () => submit(retry));
 
 if (initData) {

@@ -14,30 +14,24 @@ func IsSetFinishable(s SetScore) bool {
 }
 
 // StartPlannedGame transitions a game from planned to in_progress.
-// Returns the updated GameState and the initial SetState (set 1, 0-0).
-// Returns an error if the game is not in the planned phase.
-func StartPlannedGame(g GameState) (GameState, SetState, error) {
+// The operator starts set one separately, without swapping sides.
+func StartPlannedGame(g GameState) (GameState, error) {
 	if g.Phase != PhasePlanned {
-		return GameState{}, SetState{}, fmt.Errorf(
-			"game: StartPlannedGame requires phase %q, got %q",
-			PhasePlanned, g.Phase,
-		)
+		return g, ErrIllegalAction
 	}
-
 	g.Status = "in_progress"
-	g.Phase = PhaseSetInProgress
+	g.Phase = PhaseBeforeFirstSet
 	g.CurrentSetNumber = 1
-	g.HomeSetsWon = 0
-	g.GuestSetsWon = 0
+	g.HomeSetsWon, g.GuestSetsWon = 0, 0
 	g.SideSwitchedInSet5 = false
+	return g, nil
+}
 
-	s := SetState{
-		SetScore: SetScore{
-			SetNumber: 1,
-		},
+func canStartNextSet(g GameState) bool {
+	if g.CurrentSetNumber == 4 {
+		return g.HomeSetsWon == 2 && g.GuestSetsWon == 2
 	}
-
-	return g, s, nil
+	return g.CurrentSetNumber >= 1 && g.CurrentSetNumber < 4 && g.HomeSetsWon+g.GuestSetsWon == g.CurrentSetNumber
 }
 
 // ConfirmSetFinished marks the current set as done and updates sets won.
@@ -103,10 +97,8 @@ func StartNextSet(g GameState) (GameState, SetState, error) {
 			PhaseBetweenSets, g.Phase,
 		)
 	}
-	if IsGameFinishEligible(g) {
-		return GameState{}, SetState{}, fmt.Errorf(
-			"game: StartNextSet: game is already finish-eligible",
-		)
+	if !canStartNextSet(g) {
+		return GameState{}, SetState{}, ErrIllegalAction
 	}
 
 	g.HomeSide, g.GuestSide = g.GuestSide, g.HomeSide

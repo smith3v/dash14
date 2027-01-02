@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/smith3v/dash14/pkg/game"
 	"github.com/smith3v/dash14/pkg/storage"
 	"gorm.io/gorm"
 )
@@ -53,16 +54,19 @@ type scoringTransition struct {
 }
 
 type scoringState struct {
-	ControlEpoch  uint64            `json:"controlEpoch"`
-	GameID        uint              `json:"gameId"`
-	SetID         uint              `json:"setId"`
-	SetNumber     int               `json:"setNumber"`
-	SetFinishable bool              `json:"setFinishable"`
-	Transition    scoringTransition `json:"transition,omitzero"`
-	Phase         storage.GamePhase `json:"phase"`
-	HomeSide      string            `json:"homeSide"`
-	Home          scoringTeam       `json:"home"`
-	Guest         scoringTeam       `json:"guest"`
+	CanRemoveHome  bool              `json:"canRemoveHome"`
+	CanRemoveGuest bool              `json:"canRemoveGuest"`
+	SideRevision   string            `json:"sideRevision,omitempty"`
+	ControlEpoch   uint64            `json:"controlEpoch"`
+	GameID         uint              `json:"gameId"`
+	SetID          uint              `json:"setId"`
+	SetNumber      int               `json:"setNumber"`
+	SetFinishable  bool              `json:"setFinishable"`
+	Transition     scoringTransition `json:"transition,omitzero"`
+	Phase          storage.GamePhase `json:"phase"`
+	HomeSide       string            `json:"homeSide"`
+	Home           scoringTeam       `json:"home"`
+	Guest          scoringTeam       `json:"guest"`
 }
 
 type scoringCommand struct {
@@ -163,8 +167,12 @@ func (p *scoringPanel) serveAction(w http.ResponseWriter, r *http.Request) {
 	p.respond(w, r, operator, cmd.GameID, &cmd)
 }
 
+func (cmd scoringCommand) requiresRevision() bool {
+	return isLifecycleAction(cmd.Action) || cmd.Action == switchSides && cmd.SetID == 0
+}
+
 func (cmd scoringCommand) validAction() bool {
-	if isLifecycleAction(cmd.Action) {
+	if cmd.requiresRevision() {
 		return cmd.Revision != ""
 	}
 	return isScoringAction(cmd.Action) && cmd.SetID != 0 && cmd.Revision == ""
@@ -250,9 +258,9 @@ func (p *scoringPanel) respond(w http.ResponseWriter, r *http.Request, operator 
 }
 
 func (cmd scoringCommand) apply(repo *storage.GameRepository, match *storage.Game, set *storage.GameSet) (*storage.GameSet, bool, error) {
-	lifecycle := isLifecycleAction(cmd.Action)
+	guarded := cmd.requiresRevision()
 	receiptSetID, receiptValue := cmd.SetID, cmd.Action
-	if lifecycle {
+	if guarded {
 		// A lifecycle retry can arrive after its set has ended. Scope these
 		// receipts to the request UUID and bind them to the displayed state.
 		receiptSetID = 0
@@ -272,14 +280,12 @@ func (cmd scoringCommand) apply(repo *storage.GameRepository, match *storage.Gam
 		return nil, false, errScoringKey
 	}
 
-	if lifecycle {
+	if guarded {
 		if cmd.SetID != activeSetID(set) || cmd.Revision != lifecycleRevision(match, set) {
 			return nil, false, errLifecycleActionUnavailable
 		}
-		set, err = saveLifecycleAction(repo, match, set, cmd.Action)
-	} else {
-		err = saveScoringAction(repo, match, set, cmd.Action)
 	}
+	set, err = repo.ApplyAction(match, set, commands[cmd.Action])
 	return set, err == nil, err
 }
 
@@ -289,6 +295,12 @@ func panelGameState(match *storage.Game, set *storage.GameSet, home, guest *stor
 		GameID: match.ID, SetNumber: match.CurrentSetNumber, Phase: phase, HomeSide: match.HomeTeamSide,
 		Home:  scoringTeam{Name: home.Name, SetsWon: match.HomeSetsWon},
 		Guest: scoringTeam{Name: guest.Name, SetsWon: match.GuestSetsWon},
+	}
+	rules := match.ControlState(set)
+	state.CanRemoveHome = rules.Allows(game.RemoveHome)
+	state.CanRemoveGuest = rules.Allows(game.RemoveGuest)
+	if set == nil && rules.Allows(game.SwitchSides) {
+		state.SideRevision = lifecycleRevision(match, set)
 	}
 	if phase == storage.GamePhaseSetInProgress {
 		state.SetID, state.SetNumber = set.ID, set.SetNumber
@@ -311,12 +323,11 @@ func (p *scoringPanel) writeError(w http.ResponseWriter, r *http.Request, err er
 		status, message = http.StatusForbidden, errScoringOwner.Error()
 	case errors.Is(err, errScoringControlLost):
 		status, message = http.StatusForbidden, errScoringControlLost.Error()
-	case errors.Is(err, errLifecycleActionUnavailable):
+	case errors.Is(err, errLifecycleActionUnavailable), errors.Is(err, game.ErrIllegalAction):
 		message = errLifecycleActionUnavailable.Error()
 	case errors.Is(err, errScoringSet):
 		message = errScoringSet.Error()
-	case errors.Is(err, errSetAwaitingConfirmation):
-		message = errSetAwaitingConfirmation.Error()
+
 	case errors.Is(err, errScoringKey):
 		message = errScoringKey.Error()
 	case errors.Is(err, errNoCurrentGame):

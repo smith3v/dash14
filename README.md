@@ -44,14 +44,15 @@ UPDATE users SET is_admin = 1 WHERE telegram_user_id = 123456789;
 | `/start`, `/stop` | Subscribe to or unsubscribe from match updates. |
 | `/admin` | Request access privately. Admins can approve, deny or revoke access. |
 | `/plan` | Choose home and guest teams. You can replace a planned match after confirmation. Finish a live match first. |
-| `/game` | Open the current operator's controls to start play, adjust scores, swap sides and confirm set and match results. |
+| `/game` | Open the current operator's controls to start the match and first set separately, adjust scores, swap sides and confirm set and match results. |
 | `/takeover` | Take control of the current match, then use `/game`. |
 
 The last three commands require admin access. To use the scoring panel in
 private chats, set `telegram.scoring_panel_url` to the app's public HTTPS
 URL ending in `/scoring` and restart the app.
 
-See [Remote14 control](docs/remote14.md) for private device pairing and the HTTPS API.
+See [device pairing](docs/remote14.md) and the [game control API](docs/control-api.md)
+for match states, commands and retry handling.
 
 ## OBS
 

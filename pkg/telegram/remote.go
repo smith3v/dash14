@@ -272,15 +272,12 @@ func (out *remoteResult) apply(repo *storage.GameRepository, d storage.RemoteDev
 			if *c.event.Revision != m.Revision || c.event.Set != m.CurrentSetNumber {
 				return errConflict
 			}
-			out.action = remoteAction(m, set, c.event)
-			if out.action == "" {
+			action := remoteAction(c.event)
+			set, err = repo.ApplyAction(m, set, action)
+			if errors.Is(err, game.ErrIllegalAction) {
 				return errIllegal
 			}
-			if isLifecycleAction(out.action) {
-				set, err = saveLifecycleAction(repo, m, set, out.action)
-			} else {
-				err = saveScoringAction(repo, m, set, out.action)
-			}
+			out.action = callbackFor(action)
 			if err != nil {
 				return err
 			}
@@ -317,56 +314,47 @@ func (out *remoteResult) apply(repo *storage.GameRepository, d storage.RemoteDev
 	return nil
 }
 
-var remoteLifecycle = map[string]string{startMatch: "start_match", finishSet: "finish_set", startNextSet: "start_next_set", finishMatch: "finish_match"}
-
 func allowedRemote(m *storage.Game, set *storage.GameSet) []string {
+	rules := m.ControlState(set)
 	actions := []string{}
-	if m.Status == storage.GameStatusFinished {
-		return actions
+	if rules.Allows(game.SwitchSides) {
+		actions = append(actions, string(game.SwitchSides))
 	}
-	actions = append(actions, "switch_sides")
-	if a := nextLifecycleAction(m, set); a != "" {
-		actions = append(actions, remoteLifecycle[a])
+	if next := rules.Next(); next != "" {
+		actions = append(actions, string(next))
 	}
-	if set != nil {
-		if !game.IsSetFinishable(currentSetScore(m, set)) {
-			actions = append(actions, "point_added")
-		}
-		if set.HomeScore > 0 || set.GuestScore > 0 {
-			actions = append(actions, "point_removed")
-		}
+	if rules.Allows(game.AddHome) {
+		actions = append(actions, "point_added")
+	}
+	if rules.Allows(game.RemoveHome) || rules.Allows(game.RemoveGuest) {
+		actions = append(actions, "point_removed")
 	}
 	return actions
 }
 
-func remoteAction(m *storage.Game, set *storage.GameSet, e remoteEvent) string {
-	for _, a := range allowedRemote(m, set) {
-		if a != e.Type {
-			continue
+func remoteAction(e remoteEvent) game.Action {
+	switch e.Type {
+	case "point_added":
+		if e.Team == "home" {
+			return game.AddHome
 		}
-		switch a {
-		case "point_added":
-			if e.Team == "home" {
-				return scoreHomeUp
-			}
-			if e.Team == "guest" {
-				return scoreGuestUp
-			}
-		case "point_removed":
-			if e.Team == "home" && set.HomeScore > 0 {
-				return scoreHomeDown
-			}
-			if e.Team == "guest" && set.GuestScore > 0 {
-				return scoreGuestDown
-			}
-		default:
-			if e.Team != "" {
-				return ""
-			}
-			if a == "switch_sides" {
-				return switchSides
-			}
-			return nextLifecycleAction(m, set)
+		if e.Team == "guest" {
+			return game.AddGuest
+		}
+	case "point_removed":
+		if e.Team == "home" {
+			return game.RemoveHome
+		}
+		if e.Team == "guest" {
+			return game.RemoveGuest
+		}
+	default:
+		if e.Team != "" {
+			return ""
+		}
+		switch a := game.Action(e.Type); a {
+		case game.StartMatch, game.StartSet, game.NextSet, game.FinishSet, game.FinishMatch, game.SwitchSides:
+			return a
 		}
 	}
 	return ""
@@ -390,6 +378,9 @@ func (out *remoteResult) snapshot(device uint, set *storage.GameSet) map[string]
 		if m.RemoteDeviceID == device {
 			state["session_id"] = m.RemoteSession
 			state["allowed_actions"] = allowedRemote(m, set)
+			rules := m.ControlState(set)
+			state["can_remove_home"] = rules.Allows(game.RemoveHome)
+			state["can_remove_guest"] = rules.Allows(game.RemoveGuest)
 		}
 	}
 	return state

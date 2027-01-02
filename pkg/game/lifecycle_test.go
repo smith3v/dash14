@@ -19,7 +19,7 @@ func TestStartPlannedGame(t *testing.T) {
 				Status:      "planned",
 				Phase:       PhasePlanned,
 			},
-			wantPhase: PhaseSetInProgress,
+			wantPhase: PhaseBeforeFirstSet,
 		},
 		{
 			name: "already live returns error",
@@ -41,7 +41,7 @@ func TestStartPlannedGame(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			g, s, err := StartPlannedGame(tc.input)
+			g, err := StartPlannedGame(tc.input)
 
 			if tc.wantErr {
 				if err == nil {
@@ -62,9 +62,7 @@ func TestStartPlannedGame(t *testing.T) {
 			if g.CurrentSetNumber != 1 {
 				t.Fatalf("CurrentSetNumber: got %d, want 1", g.CurrentSetNumber)
 			}
-			if s.SetNumber != 1 || s.HomeScore != 0 || s.GuestScore != 0 || s.IsFinished {
-				t.Fatalf("unexpected initial set state: %+v", s)
-			}
+
 		})
 	}
 }

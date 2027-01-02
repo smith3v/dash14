@@ -175,20 +175,22 @@ func TestRemoteReplay(t *testing.T) {
 	}
 	path := f.path + "events"
 	f.call(t, path, eventBody(s, 0, "start_match", ""), 200)
-	f.call(t, path, eventBody(s, 1, "point_removed", "guest"), 422)
-	f.call(t, path, eventBody(s, 3, "point_added", "home"), 409)
+	f.call(t, path, eventBody(s, 1, "point_added", "home"), 422)
+	f.call(t, path, eventBody(s, 1, "start_set", ""), 200)
+	f.call(t, path, eventBody(s, 2, "point_removed", "guest"), 422)
+	f.call(t, path, eventBody(s, 4, "point_added", "home"), 409)
 	f.call(t, f.path+"heartbeat", fmt.Sprintf(`{"session_id":%q,"battery":90}`, s), 200)
-	point := eventBody(s, 1, "point_added", "guest")
+	point := eventBody(s, 2, "point_added", "guest")
 	f.call(t, path, point, 200)
 	f.reopen(t)
 	for i, team := range []string{"home", "guest", "home", "home", "guest"} {
-		f.call(t, path, eventBody(s, i+2, "point_added", team), 200)
+		f.call(t, path, eventBody(s, i+3, "point_added", team), 200)
 	}
 	replay := f.call(t, path, point, 200)
-	if replay["revision"] != float64(2) || f.changes.Load() != 7 {
+	if replay["revision"] != float64(3) || f.changes.Load() != 8 {
 		t.Fatal(replay)
 	}
-	f.call(t, path, eventBody(s, 1, "point_added", "home"), 409)
+	f.call(t, path, eventBody(s, 2, "point_added", "home"), 409)
 	set, err := f.games.GetActiveSet(1)
 	if err != nil || set.HomeScore != 3 || set.GuestScore != 3 {
 		t.Fatal(set, err)
@@ -202,9 +204,9 @@ func TestRemoteReplay(t *testing.T) {
 	f.createAdminUser(t, 12, "other")
 	f.r.handleTakeover(t.Context(), nil, makeTextUpdate(12, 12, "/takeover"))
 	f.call(t, path, point, 200)
-	f.call(t, path, eventBody(s, 7, "point_added", "home"), 403)
+	f.call(t, path, eventBody(s, 8, "point_added", "home"), 403)
 	m, _ := f.games.GetCurrentGame()
-	if m.Revision != 7 || m.RemoteDeviceID != 0 || m.CurrentAdminUserID != 12 {
+	if m.Revision != 8 || m.RemoteDeviceID != 0 || m.CurrentAdminUserID != 12 {
 		t.Fatal(m)
 	}
 }
@@ -303,6 +305,7 @@ func TestRemoteReleaseRejectsDelayedTelegram(t *testing.T) {
 		t.Fatal(state)
 	}
 	cmd.ControlEpoch = state.ControlEpoch
+	cmd.Revision = state.Transition.Revision
 	scoringRequest(t, f.mux, auth, cmd, 200)
 }
 
@@ -318,4 +321,49 @@ func TestRemoteReceiptRollback(t *testing.T) {
 	if err != nil || m.Revision != 0 || m.Status != storage.GameStatusPlanned || len(events) != 0 || f.changes.Load() != 0 {
 		t.Fatal(err, m, events)
 	}
+}
+
+func TestRemoteDecidingSet(t *testing.T) {
+	f := newRemote(t)
+	m, err := f.games.GetCurrentGame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Status = storage.GameStatusInProgress
+	m.CurrentSetNumber, m.HomeSetsWon, m.GuestSetsWon = 4, 2, 2
+	if err := f.games.SaveGame(m); err != nil {
+		t.Fatal(err)
+	}
+	session := f.claim(t, "decider")
+	send := func(rev, number int, action, team string, status int) map[string]any {
+		t.Helper()
+		body := strings.Replace(eventBody(session, rev, action, team), `"set_number":1`, fmt.Sprintf(`"set_number":%d`, number), 1)
+		return f.call(t, f.path+"events", body, status)
+	}
+	send(0, 4, "finish_match", "", 422)
+	send(0, 4, "start_next_set", "", 200)
+	rev := 1
+	for range 14 {
+		for _, team := range []string{"home", "guest"} {
+			send(rev, 5, "point_added", team, 200)
+			rev++
+		}
+	}
+	send(rev, 5, "point_added", "home", 200)
+	rev++
+	send(rev, 5, "finish_set", "", 422)
+	result := send(rev, 5, "point_added", "home", 200)
+	rev++
+	snapshot := result["game"].(map[string]any)
+	if snapshot["can_remove_home"] != true || snapshot["can_remove_guest"] != false {
+		t.Fatal(snapshot)
+	}
+	send(rev, 5, "point_added", "guest", 422)
+	send(rev, 5, "point_removed", "guest", 422)
+	send(rev, 5, "point_removed", "home", 200)
+	send(rev+1, 5, "finish_set", "", 422)
+	send(rev+1, 5, "point_added", "home", 200)
+	send(rev+2, 5, "finish_set", "", 200)
+	send(rev+3, 5, "start_next_set", "", 422)
+	send(rev+3, 5, "finish_match", "", 200)
 }

@@ -211,7 +211,7 @@ func TestGameControlBetweenSetsShowsStartNextSet(t *testing.T) {
 		Status:           storage.GameStatusInProgress,
 		CurrentSetNumber: 2,
 		HomeSetsWon:      1,
-		GuestSetsWon:     0,
+		GuestSetsWon:     1,
 	}
 
 	view := buildGameControlMessage(game, "Home", "Guest", nil)
@@ -385,6 +385,7 @@ func TestGameControlScoreButtonRouting(t *testing.T) {
 	ctrlID := current.ControlMessageID
 
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-start", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "first-set", startSet))
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-home", "game:home:+1"))
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-home-again", "game:home:+1"))
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-guest", "game:guest:+1"))
@@ -422,6 +423,7 @@ func TestGameControlSet3FinishTransitionsToBetweenSets(t *testing.T) {
 	current, _ := store.games.GetGameByID(game.ID)
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-start2", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "first-set", startSet))
 
 	g, err := store.games.GetGameByID(game.ID)
 	if err != nil {
@@ -493,6 +495,7 @@ func TestGameControlSet4FinishPromptsGameFinishWithoutAutoFinish(t *testing.T) {
 	current, _ := store.games.GetGameByID(game.ID)
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-start4", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "first-set", startSet))
 
 	g, err := store.games.GetGameByID(game.ID)
 	if err != nil {
@@ -584,6 +587,7 @@ func TestGameControlScoreboardEditsSameMessageForPointsAndCorrections(t *testing
 	}
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-start3", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "first-set", startSet))
 	waitForSentCount(t, func() int { return len(fb.SentMessages()) }, 2)
 	messages := fb.SentMessages()
 	if !strings.Contains(messages[0].Text, "🏠 A&amp;B &lt;Home&gt; vs ✈️ Control Guest") {
@@ -592,7 +596,7 @@ func TestGameControlScoreboardEditsSameMessageForPointsAndCorrections(t *testing
 	scoreboard := messages[1]
 	const matchup = "🏠 A&amp;B &lt;Home&gt; vs ✈️ Control Guest"
 	if scoreboard.ChatID != subID || scoreboard.ParseMode != models.ParseModeHTML ||
-		scoreboard.Text != matchup+"\n<b>Set 1 · 0–0</b>\n<i>Sets won: 0–0</i>" {
+		scoreboard.Text != matchup+"\n<i>Sets won: 0–0</i>" {
 		t.Fatalf("unexpected initial scoreboard: %+v", scoreboard)
 	}
 
@@ -671,6 +675,7 @@ func TestGameControlSetFinishEditsScoreboard(t *testing.T) {
 	current, _ := store.games.GetGameByID(game.ID)
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-start-set-finish", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "first-set", startSet))
 	waitForSentCount(t, func() int { return len(fb.SentMessages()) }, 2)
 
 	g, err := store.games.GetGameByID(game.ID)
@@ -722,6 +727,7 @@ func TestGameControlStartNextSetCreatesActiveSetAndEditsScoreboard(t *testing.T)
 	current, _ := store.games.GetGameByID(game.ID)
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-start-next-flow", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "first-set", startSet))
 	waitForSentCount(t, func() int { return len(fb.SentMessages()) }, 2)
 
 	g, err := store.games.GetGameByID(game.ID)
@@ -797,6 +803,7 @@ func TestGameControlFinishEditsMessageWithoutControls(t *testing.T) {
 	}
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "cb-start5", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, userID, chatID, ctrlID, "first-set", startSet))
 
 	g, err := store.games.GetGameByID(game.ID)
 	if err != nil {
@@ -871,6 +878,7 @@ func TestGameControlGameFinishEditsScoreboard(t *testing.T) {
 	}
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-start-finish-broadcast", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "first-set", startSet))
 	waitForSentCount(t, func() int { return len(fb.SentMessages()) }, 2)
 
 	g, err := store.games.GetGameByID(game.ID)
@@ -1040,20 +1048,23 @@ func TestGameControlSaveFailureSkipsEditAndAsyncSideEffects(t *testing.T) {
 	}
 	ctrlID := current.ControlMessageID
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-start-save", "game:start"))
+	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "first-set", startSet))
 	waitForCondition(t, "initial overlay renders after start", func() bool {
-		return renderer.liveCount() == 1 && renderer.intermissionCount() == 1
+		return renderer.liveCount() == 1 && renderer.intermissionCount() == 2
 	})
 	waitForSentCount(t, func() int { return len(fb.SentMessages()) }, 2)
 
+	waitForCondition(t, "first set scoreboard", func() bool { return len(fb.EditedMessages()) >= 3 })
+	beforeEdits := len(fb.EditedMessages())
 	beforeMsgs := len(fb.SentMessages())
 	r.games = &saveFailGames{inner: store.games, failWithinTx: true}
 	r.handleGameCallback(ctx, nil, makeCurrentGameCallbackUpdate(t, store.games, adminID, chatID, ctrlID, "cb-score-save-fail", "game:home:+1"))
 
-	if len(fb.EditedMessages()) != 1 {
+	if len(fb.EditedMessages()) != beforeEdits {
 		t.Fatalf("expected no extra edited control message after save failure, got %d edits", len(fb.EditedMessages()))
 	}
 	time.Sleep(100 * time.Millisecond)
-	if renderer.liveCount() != 1 || renderer.intermissionCount() != 1 {
+	if renderer.liveCount() != 1 || renderer.intermissionCount() != 2 {
 		t.Fatalf("expected no extra overlay renders after save failure, got live=%d intermission=%d", renderer.liveCount(), renderer.intermissionCount())
 	}
 	msgs := fb.SentMessages()
@@ -1088,7 +1099,10 @@ func TestScoreButtonUpdatesWhileCallbackAnswerIsDelayed(t *testing.T) {
 	const owner = 619
 	store.createAdminUser(t, owner, "operator")
 	match := createCurrentPlannedGame(t, store, owner)
-	if _, err := saveLifecycleAction(store.games, match, nil, startMatch); err != nil {
+	if _, err := store.games.ApplyAction(match, nil, commands[startMatch]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.games.ApplyAction(match, nil, commands[startSet]); err != nil {
 		t.Fatal(err)
 	}
 	fb := &slowCallbackAnswerBot{editedControl: make(chan struct{}), releaseAnswer: make(chan struct{})}
