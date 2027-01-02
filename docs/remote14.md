@@ -50,4 +50,17 @@ the old token return 401.
 ## Control a match
 
 After pairing, follow the [game control API](control-api.md) for claiming
-a match, allowed actions, state transitions and recovery.
+a match and recovering from errors. For online play:
+
+1. Show the confirmed score and enable only the [next available actions](control-api.md#next-available-actions)
+   returned by Dash14.
+2. On a tap, lock all match controls immediately and send one event.
+   Keep the score unchanged and show a small spinner on the tapped control.
+   Ignore additional taps while waiting.
+3. On success, check the returned `event_id`, display the returned score
+   and rebuild controls from `game.allowed_actions`. A heartbeat cannot
+   acknowledge a pending event.
+4. On timeout or 503, show a retry indicator and resend the same event
+   with its original ID and payload. After recovery, check `GET /game`
+   for the current session and revision before enabling controls again.
+   For other errors, follow [event recovery](control-api.md#events-and-recovery).

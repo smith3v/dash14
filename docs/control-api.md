@@ -7,7 +7,8 @@ Use `/api/v1/control` on the Dash14 HTTPS origin. Send JSON objects up to
 ## Match flow
 
 Telegram, the scoring panel and paired controllers follow the same rules.
-Clients should offer only the actions available in the current snapshot.
+Dash14 returns the [next available actions](#next-available-actions) in
+`game.allowed_actions` after each accepted event.
 Before accepting each command, Dash14 checks ownership and applies the
 rules to the latest committed state.
 
@@ -86,6 +87,37 @@ An authorized `/takeover`, revocation or match finish also closes control.
 Open a fresh panel after handover. Never replay pending actions under a new
 session.
 
+## Next available actions
+
+Use `game.allowed_actions` to decide which controls to enable. Dash14
+computes this array of event types for the controlling device on claim,
+on each accepted event and in `GET /game` and heartbeat responses. Online
+clients do not need to calculate winning scores or choose the next phase.
+An empty array means no match commands are available. Disable controls
+also when `game` is null or the session no longer matches.
+
+For example, adding a home point at 25–24 in set 2 returns these fields
+in the event response (other game fields omitted):
+
+```json
+{
+  "event_id": "point-151",
+  "revision": 151,
+  "game": {
+    "revision": 151, "phase": "set_in_progress", "set_number": 2,
+    "home_score": 26, "guest_score": 24,
+    "allowed_actions": ["switch_sides", "finish_set", "point_removed"],
+    "can_remove_home": true, "can_remove_guest": false
+  }
+}
+```
+
+Hide both +1 controls because `point_added` is absent. When `point_removed`
+is present, use the two `can_remove_*` flags to enable −1 per team.
+Here only the home score can be corrected. Offer **Finish the set** and
+send `finish_set` only when the operator confirms. Its response offers
+`start_next_set` for set 3. No extra poll is needed after a successful event.
+
 ## Events and recovery
 
 ```json
@@ -109,7 +141,7 @@ Send the following fields with each event. Omit optional fields when unknown.
 | `event_id` | Stable ID for one input. Reuse it only for an identical retry. |
 | `expected_revision` | Integer revision of the last confirmed snapshot. |
 | `set_number` | Current snapshot number, including for `start_next_set`. Starts at 1. |
-| `type` | One action from the table above. |
+| `type` | One event type from the latest `game.allowed_actions`. |
 | `team` | Required for point changes only. Use `home` or `guest` (Away) regardless of side. |
 | `source` | `remote14` or `score14`, for diagnostics. |
 | `occurred_at` | Optional RFC 3339 capture time. Public history uses server timestamps. |
