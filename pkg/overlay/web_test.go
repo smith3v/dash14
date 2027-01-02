@@ -62,13 +62,10 @@ func TestWebPublishesMatchingPagesAndGameState(t *testing.T) {
 	}
 	planned := publish()
 	match.Game.Status = storage.GameStatusInProgress
-	ready := publish()
-	if ready.Game.Phase != storage.GamePhaseBeforeFirstSet || ready.MainRevision == planned.MainRevision {
-		t.Fatal("missing first set preparation")
-	}
 	match.Sets = []storage.GameSet{{ID: 1, SetNumber: 1}}
 	live := publish()
 	if planned.MainRevision == idle.MainRevision || live.MainRevision == planned.MainRevision ||
+		live.Game.Phase != storage.GamePhaseSetInProgress || live.Game.HomePoints != 0 || live.Game.GuestPoints != 0 ||
 		live.IntermissionRevision != planned.IntermissionRevision || len(live.Game.SetScores) != 0 {
 		t.Fatalf("unexpected planned-to-live change: %+v -> %+v", planned, live)
 	}

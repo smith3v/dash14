@@ -353,7 +353,7 @@ func remoteAction(e remoteEvent) game.Action {
 			return ""
 		}
 		switch a := game.Action(e.Type); a {
-		case game.StartMatch, game.StartSet, game.NextSet, game.FinishSet, game.FinishMatch, game.SwitchSides:
+		case game.StartMatch, game.NextSet, game.FinishSet, game.FinishMatch, game.SwitchSides:
 			return a
 		}
 	}

@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	startSet     = "game:set:start"
 	startMatch   = "game:start"
 	startNextSet = "game:set:start_next"
 	finishSet    = "game:set:finish"
@@ -19,7 +18,7 @@ var errLifecycleActionUnavailable = errors.New("That match action is no longer a
 
 func isLifecycleAction(action string) bool {
 	switch action {
-	case startMatch, startSet, startNextSet, finishSet, finishMatch:
+	case startMatch, startNextSet, finishSet, finishMatch:
 		return true
 	default:
 		return false
@@ -36,7 +35,7 @@ func callbackRevision(match *storage.Game, set *storage.GameSet) string {
 	if match.ControlEpoch != 0 {
 		revision += fmt.Sprintf("/%x", match.ControlEpoch)
 	}
-	return revision + firstSetSuffix(match, set)
+	return revision
 }
 
 func gameCallbackData(action string, match *storage.Game, set *storage.GameSet) string {
@@ -52,25 +51,13 @@ func activeSetID(set *storage.GameSet) uint {
 
 // The set number identifies intermissions, which have no active set ID.
 func lifecycleRevision(match *storage.Game, set *storage.GameSet) string {
-	revision := fmt.Sprintf("%d/%d/%d/%d", match.CurrentSetNumber, activeSetID(set), match.HomeTeamID, match.GuestTeamID)
-	return revision + firstSetSuffix(match, set)
-}
-
-// Distinguish the new opening phase from the break after set one while
-// preserving existing Telegram buttons and panel revisions.
-func firstSetSuffix(match *storage.Game, set *storage.GameSet) string {
-	if match.EffectivePhase(activeSetID(set) != 0) == storage.GamePhaseBeforeFirstSet {
-		return "/first"
-	}
-	return ""
+	return fmt.Sprintf("%d/%d/%d/%d", match.CurrentSetNumber, activeSetID(set), match.HomeTeamID, match.GuestTeamID)
 }
 
 func lifecycleActionLabel(action string) string {
 	switch action {
 	case startMatch:
 		return "Start the game"
-	case startSet:
-		return "Start first set"
 	case startNextSet:
 		return "Start next set"
 	case finishSet:

@@ -72,7 +72,7 @@ function render(nextState) {
   gameId = state.gameId;
   connected = true;
   const active = state.setId > 0;
-  const headings = {planned: "Before the match", before_first_set: "Before set 1", between_sets: "Between sets", finished: "Match finished"};
+  const headings = {planned: "Before the match", between_sets: "Between sets", finished: "Match finished"};
   setLabel.textContent = headings[state.phase] || "Set " + state.setNumber;
   for (const [control, team] of [[home, state.home], [guest, state.guest]]) {
     control.name.textContent = team.name;

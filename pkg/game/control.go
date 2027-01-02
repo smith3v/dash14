@@ -7,7 +7,6 @@ type Action string
 
 const (
 	StartMatch  Action = "start_match"
-	StartSet    Action = "start_set"
 	NextSet     Action = "start_next_set"
 	FinishSet   Action = "finish_set"
 	FinishMatch Action = "finish_match"
@@ -32,8 +31,6 @@ func (s State) Next() Action {
 	switch g.Phase {
 	case PhasePlanned:
 		return StartMatch
-	case PhaseBeforeFirstSet:
-		return StartSet
 	case PhaseSetInProgress:
 		if s.Set.SetNumber == g.CurrentSetNumber && !s.Set.IsFinished && IsSetFinishable(s.Set.SetScore) {
 			return FinishSet
@@ -79,10 +76,7 @@ func (s State) Apply(a Action) (State, error) {
 	var err error
 	switch a {
 	case StartMatch:
-		s.Game, err = StartPlannedGame(s.Game)
-	case StartSet:
-		s.Game.Phase = PhaseSetInProgress
-		s.Set = SetState{SetScore: SetScore{SetNumber: 1}}
+		s.Game, s.Set, err = StartPlannedGame(s.Game)
 	case NextSet:
 		s.Game, s.Set, err = StartNextSet(s.Game)
 	case FinishSet:

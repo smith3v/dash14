@@ -44,7 +44,7 @@ UPDATE users SET is_admin = 1 WHERE telegram_user_id = 123456789;
 | `/start`, `/stop` | Subscribe to or unsubscribe from match updates. |
 | `/admin` | Request access privately. Admins can approve, deny or revoke access. |
 | `/plan` | Choose home and guest teams. You can replace a planned match after confirmation. Finish a live match first. |
-| `/game` | Open the current operator's controls to start the match and first set separately, adjust scores, swap sides and confirm set and match results. |
+| `/game` | Open the current operator's controls to start the match and first set together, adjust scores, swap sides and confirm set and match results. |
 | `/takeover` | Take control of the current match, then use `/game`. |
 
 The last three commands require admin access. To use the scoring panel in

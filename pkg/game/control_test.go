@@ -27,11 +27,9 @@ func TestControlMatch(t *testing.T) {
 					t.Fatalf("expected rejection of %s from %+v", a, s)
 				}
 			}
-			reject(StartSet)
 			play(StartMatch)
-			reject(AddHome)
+			reject(StartMatch)
 			reject(NextSet)
-			play(StartSet)
 			for i, winner := range tc.winners {
 				if i > 0 {
 					reject(FinishMatch)

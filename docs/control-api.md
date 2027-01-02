@@ -14,8 +14,7 @@ rules to the latest committed state.
 ```mermaid
 stateDiagram-v2
     [*] --> planned
-    planned --> before_first_set: start_match
-    before_first_set --> set_in_progress: start_set
+    planned --> set_in_progress: start_match
     set_in_progress --> set_in_progress: point_added or point_removed
     set_in_progress --> between_sets: finish_set at winning score
     between_sets --> set_in_progress: start_next_set
@@ -25,11 +24,15 @@ stateDiagram-v2
 
 | Phase | Available events and conditions |
 | --- | --- |
-| `planned` | `start_match` opens the match. |
-| `before_first_set` | `start_set` opens set 1 at 0–0 with the current sides. |
+| `planned` | `start_match` opens the match and set 1 at 0–0 with the current sides. |
 | `set_in_progress` | `point_added` until a winning score. `point_removed` for a team with a positive score. `finish_set` only at a winning score. |
 | `between_sets` | `start_next_set` after sets 1–3, or after set 4 at 2–2. Otherwise `finish_match` after set 4 or 5. |
 | `finished` | Control is closed. |
+
+Send `start_match` once. Dash14 records `game_start` followed by `set_start`
+in one transaction, returns one receipt and advances the revision once.
+The response is immediately playable (`phase: set_in_progress`, set 1).
+No further confirmation is required. Use `start_next_set` only for sets 2–5.
 
 `switch_sides` is available in every unfinished phase. Starting sets 2–5
 swaps sides automatically. The first team to reach 8 in set 5 triggers one

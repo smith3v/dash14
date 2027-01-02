@@ -174,28 +174,39 @@ func TestRemoteReplay(t *testing.T) {
 		t.Fatal("claim changed")
 	}
 	path := f.path + "events"
-	f.call(t, path, eventBody(s, 0, "start_match", ""), 200)
-	f.call(t, path, eventBody(s, 1, "point_added", "home"), 422)
-	f.call(t, path, eventBody(s, 1, "start_set", ""), 200)
-	f.call(t, path, eventBody(s, 2, "point_removed", "guest"), 422)
-	f.call(t, path, eventBody(s, 4, "point_added", "home"), 409)
+	start := eventBody(s, 0, "start_match", "")
+	for range 2 {
+		res := f.call(t, path, start, 200)
+		g := res["game"].(map[string]any)
+		if res["revision"] != float64(1) || g["phase"] != "set_in_progress" || g["set_number"] != float64(1) ||
+			g["home_score"] != float64(0) || g["guest_score"] != float64(0) {
+			t.Fatal(res)
+		}
+	}
+	events, err := f.games.ListEventsByGameID(1)
+	if err != nil || len(events) != 2 || events[0].Kind != storage.GameEventGameStart ||
+		events[1].Kind != storage.GameEventSetStart || events[1].SetNumber != 1 {
+		t.Fatal(events, err)
+	}
+	f.call(t, path, eventBody(s, 1, "point_removed", "guest"), 422)
+	f.call(t, path, eventBody(s, 3, "point_added", "home"), 409)
 	f.call(t, f.path+"heartbeat", fmt.Sprintf(`{"session_id":%q,"battery":90}`, s), 200)
-	point := eventBody(s, 2, "point_added", "guest")
+	point := eventBody(s, 1, "point_added", "guest")
 	f.call(t, path, point, 200)
 	f.reopen(t)
 	for i, team := range []string{"home", "guest", "home", "home", "guest"} {
-		f.call(t, path, eventBody(s, i+3, "point_added", team), 200)
+		f.call(t, path, eventBody(s, i+2, "point_added", team), 200)
 	}
 	replay := f.call(t, path, point, 200)
-	if replay["revision"] != float64(3) || f.changes.Load() != 8 {
+	if replay["revision"] != float64(2) || f.changes.Load() != 7 {
 		t.Fatal(replay)
 	}
-	f.call(t, path, eventBody(s, 2, "point_added", "home"), 409)
+	f.call(t, path, eventBody(s, 1, "point_added", "home"), 409)
 	set, err := f.games.GetActiveSet(1)
 	if err != nil || set.HomeScore != 3 || set.GuestScore != 3 {
 		t.Fatal(set, err)
 	}
-	events, err := f.games.ListEventsByGameID(1)
+	events, err = f.games.ListEventsByGameID(1)
 	if err != nil || len(events) != 8 {
 		t.Fatal(events, err)
 	}
@@ -204,9 +215,9 @@ func TestRemoteReplay(t *testing.T) {
 	f.createAdminUser(t, 12, "other")
 	f.r.handleTakeover(t.Context(), nil, makeTextUpdate(12, 12, "/takeover"))
 	f.call(t, path, point, 200)
-	f.call(t, path, eventBody(s, 8, "point_added", "home"), 403)
+	f.call(t, path, eventBody(s, 7, "point_added", "home"), 403)
 	m, _ := f.games.GetCurrentGame()
-	if m.Revision != 8 || m.RemoteDeviceID != 0 || m.CurrentAdminUserID != 12 {
+	if m.Revision != 7 || m.RemoteDeviceID != 0 || m.CurrentAdminUserID != 12 {
 		t.Fatal(m)
 	}
 }
@@ -316,6 +327,10 @@ func TestRemoteReceiptRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.call(t, f.path+"events", eventBody(s, 0, "start_match", ""), 503)
+	sets, err := f.games.ListSetsByGameID(1)
+	if err != nil || len(sets) != 0 {
+		t.Fatal(sets, err)
+	}
 	m, _ := f.games.GetCurrentGame()
 	events, err := f.games.ListEventsByGameID(1)
 	if err != nil || m.Revision != 0 || m.Status != storage.GameStatusPlanned || len(events) != 0 || f.changes.Load() != 0 {

@@ -21,7 +21,7 @@ func isScoringAction(action string) bool {
 
 // Callback strings are part of the Telegram and Mini App wire format.
 var commands = map[string]game.Action{
-	startMatch: game.StartMatch, startSet: game.StartSet, startNextSet: game.NextSet,
+	startMatch: game.StartMatch, startNextSet: game.NextSet,
 	finishSet: game.FinishSet, finishMatch: game.FinishMatch, switchSides: game.SwitchSides,
 	scoreHomeUp: game.AddHome, scoreGuestUp: game.AddGuest,
 	scoreHomeDown: game.RemoveHome, scoreGuestDown: game.RemoveGuest,

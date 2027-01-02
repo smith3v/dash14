@@ -438,8 +438,6 @@ func TestScoringPanelPlaysMatchThroughTakeoverAndFinish(t *testing.T) {
 
 	start := command(boundState(auth, http.StatusOK), startMatch)
 	state := scoringRequest(t, mux, auth, &start, http.StatusOK)
-	first := command(state, startSet)
-	state = scoringRequest(t, mux, auth, &first, http.StatusOK)
 	if state.SetID == 0 || state.SetNumber != 1 || state.Transition.Action != "" {
 		t.Fatalf("expected a playable first set: %+v", state)
 	}
@@ -580,10 +578,7 @@ func TestScoringPanelWritesWhileTelegramControlEditIsBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.games.ApplyAction(control, nil, commands[startMatch]); err != nil {
-		t.Fatal(err)
-	}
-	update := makeCurrentGameCallbackUpdate(t, store.games, owner, owner, control.ControlMessageID, "start", startSet)
+	update := makeCurrentGameCallbackUpdate(t, store.games, owner, owner, control.ControlMessageID, "start", startMatch)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

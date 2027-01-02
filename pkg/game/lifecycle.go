@@ -14,17 +14,17 @@ func IsSetFinishable(s SetScore) bool {
 }
 
 // StartPlannedGame transitions a game from planned to in_progress.
-// The operator starts set one separately, without swapping sides.
-func StartPlannedGame(g GameState) (GameState, error) {
+// Set one starts at 0–0 with the planned sides.
+func StartPlannedGame(g GameState) (GameState, SetState, error) {
 	if g.Phase != PhasePlanned {
-		return g, ErrIllegalAction
+		return g, SetState{}, ErrIllegalAction
 	}
 	g.Status = "in_progress"
-	g.Phase = PhaseBeforeFirstSet
+	g.Phase = PhaseSetInProgress
 	g.CurrentSetNumber = 1
 	g.HomeSetsWon, g.GuestSetsWon = 0, 0
 	g.SideSwitchedInSet5 = false
-	return g, nil
+	return g, SetState{SetScore: SetScore{SetNumber: 1}}, nil
 }
 
 func canStartNextSet(g GameState) bool {

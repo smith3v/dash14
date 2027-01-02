@@ -44,11 +44,14 @@ func (r *GameRepository) ApplyAction(m *Game, set *GameSet, a game.Action) (*Gam
 	}
 	event := GameEvent{GameID: m.ID, HomeSide: m.HomeTeamSide}
 	switch a {
-	case game.StartMatch:
-		event.Kind = GameEventGameStart
 	case game.FinishMatch:
 		event.Kind = GameEventGameEnd
-	case game.StartSet, game.NextSet:
+	case game.StartMatch, game.NextSet:
+		if a == game.StartMatch {
+			if err := r.AppendEvent(&GameEvent{GameID: m.ID, HomeSide: m.HomeTeamSide, Kind: GameEventGameStart}); err != nil {
+				return nil, err
+			}
+		}
 		event.Kind = GameEventSetStart
 		set = &GameSet{GameID: m.ID, SetNumber: after.Set.SetNumber}
 		if err = r.CreateSet(set); err != nil {

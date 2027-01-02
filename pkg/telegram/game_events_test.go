@@ -19,10 +19,7 @@ func TestGameActionsAppendEventLog(t *testing.T) {
 	match := createCurrentPlannedGame(t, store, 610)
 	repo := store.games
 
-	if _, err := repo.ApplyAction(match, nil, commands[startMatch]); err != nil {
-		t.Fatal(err)
-	}
-	set, err := repo.ApplyAction(match, nil, commands[startSet])
+	set, err := repo.ApplyAction(match, nil, commands[startMatch])
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}

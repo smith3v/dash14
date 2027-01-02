@@ -1,11 +1,10 @@
 package game
 
 const (
-	PhaseBeforeFirstSet = "before_first_set"
-	PhasePlanned        = "planned"
-	PhaseSetInProgress  = "set_in_progress"
-	PhaseBetweenSets    = "between_sets"
-	PhaseFinished       = "finished"
+	PhasePlanned       = "planned"
+	PhaseSetInProgress = "set_in_progress"
+	PhaseBetweenSets   = "between_sets"
+	PhaseFinished      = "finished"
 )
 
 // SetScore represents the score state of a single set.

@@ -103,7 +103,7 @@ func (web *Web) Publish(match *Match) error {
 
 	var mainTemplate *template.Template
 	switch data.Phase {
-	case storage.GamePhasePlanned, storage.GamePhaseBeforeFirstSet:
+	case storage.GamePhasePlanned:
 		mainTemplate = templates.planned
 	case storage.GamePhaseSetInProgress:
 		mainTemplate = templates.live
@@ -120,7 +120,7 @@ func (web *Web) Publish(match *Match) error {
 	page := Page{View: "main", Revision: mainRevision}
 	var mainModel any
 	switch data.Phase {
-	case storage.GamePhasePlanned, storage.GamePhaseBeforeFirstSet:
+	case storage.GamePhasePlanned:
 		mainModel = PlannedViewModel{
 			Page: page, HomeTeamName: home.Name, HomeTeamShortName: home.ShortName,
 			HomeTeamHometown: home.Hometown, HomeTeamLogoPath: home.LogoPath,
